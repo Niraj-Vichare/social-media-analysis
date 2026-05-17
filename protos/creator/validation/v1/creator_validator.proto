@@ -1,0 +1,76 @@
+syntax = "proto3";
+
+package creator.validation.v1;
+
+option csharp_namespace = "Enterprise.CreatorService.Protos";
+
+message ValidateCreatorRequest {
+    string instagram_user_id = 1;
+}
+
+message ValidateCreatorResponse {
+    string creator_id = 1;
+    bool   is_valid   = 2;
+    bool   is_active  = 3;
+    string username   = 4;
+}
+
+message ConnectCreatorRequest {
+    string instagram_user_id = 1;
+    string username          = 2;
+    string email             = 3;
+    string access_token      = 4;
+    string account_type      = 5;
+    int64  token_expires_at  = 6;
+}
+
+message ConnectCreatorResponse {
+    string creator_id = 1;
+    bool   success    = 2;
+    string message    = 3;
+}
+
+message DisconnectCreatorRequest {
+    string creator_id = 1;
+}
+
+message DisconnectCreatorResponse {
+    bool   success = 1;
+    string message = 2;
+}
+
+message GetCreatorRequest {
+    string creator_id = 1;
+}
+
+message GetCreatorResponse {
+    string creator_id        = 1;
+    string instagram_user_id = 2;
+    string username          = 3;
+    string email             = 4;
+    string account_type      = 5;
+    bool   is_active         = 6;
+    int64  connected_at      = 7;
+    string token_status      = 8;
+    int64  token_expires_at  = 9;
+}
+
+message GetTokenStatusRequest {
+    string creator_id = 1;
+}
+
+message GetTokenStatusResponse {
+    string creator_id    = 1;
+    string status        = 2;
+    int64  expires_at    = 3;
+    int64  refreshed_at  = 4;
+    bool   needs_refresh = 5;
+}
+
+service CreatorService {
+    rpc ValidateCreator   (ValidateCreatorRequest)  returns (ValidateCreatorResponse);
+    rpc ConnectCreator    (ConnectCreatorRequest)    returns (ConnectCreatorResponse);
+    rpc DisconnectCreator (DisconnectCreatorRequest) returns (DisconnectCreatorResponse);
+    rpc GetCreator        (GetCreatorRequest)        returns (GetCreatorResponse);
+    rpc GetTokenStatus    (GetTokenStatusRequest)    returns (GetTokenStatusResponse);
+}

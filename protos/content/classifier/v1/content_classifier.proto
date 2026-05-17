@@ -1,0 +1,33 @@
+syntax = "proto3";
+
+package protos.content.classifier.v1;
+
+option csharp_namespace = "Enterprise.ContentClassifier.Protos";
+
+// ── Request ───────────────────────────────────────────────────────────────────
+
+message ClassifyRequest {
+  string comment_id = 1;
+  string creator_id = 2;
+  string text = 3;
+}
+
+// ── Response ──────────────────────────────────────────────────────────────────
+
+message ClassifyResponse {
+  string comment_id = 1;
+  string label = 2;
+  float confidence = 3;
+  string tier_used = 4;
+  int32 latency_ms = 5;
+  bool failed = 6;
+  string reason = 7;
+  map<string, float> all_scores = 8;
+  repeated string matched_signals = 9;
+}
+
+// ── Service ───────────────────────────────────────────────────────────────────
+
+service ContentClassifierService {
+  rpc Classify(ClassifyRequest) returns (ClassifyResponse);
+}

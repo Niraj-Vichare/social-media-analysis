@@ -1,0 +1,17 @@
+syntax = "proto3";
+
+package language.detector.v1;
+
+service LanguageDetectionService {
+  rpc DetectLanguage(DetectLanguageRequest) returns (DetectLanguageResponse);
+}
+
+message DetectLanguageRequest {
+  string comment_id = 1;
+  string comment = 2;
+}
+
+message DetectLanguageResponse {
+  string language = 1;
+  float confidence = 2;
+}

@@ -1,0 +1,26 @@
+syntax = "proto3";
+
+option csharp_namespace = "Enterprise.SpamFilterDetection.Protos";
+
+
+package protos.spam.detection.v1;
+
+message CheckCommentRequest {
+	string comment_id = 1;
+	string comment = 2;
+	string username = 3;
+	string user_id = 4;	
+}
+
+message CheckCommentResponse{
+	string comment_id = 1;
+	bool is_spam = 2;
+	float spam_score = 3;
+	map<string, float> signal_scores = 4;
+	repeated string triggered_signals = 5;
+
+}
+
+service SpamFilterDetectionService {
+	rpc CheckComment(CheckCommentRequest) returns (CheckCommentResponse);
+}

@@ -1,0 +1,97 @@
+# =========================
+# OS / Editor
+# =========================
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# =========================
+# Environment files
+# =========================
+.env
+.env.*
+!.env.example
+
+# =========================
+# Logs
+# =========================
+*.log
+logs/
+log/
+
+# =========================
+# Python
+# =========================
+__pycache__/
+*.py[cod]
+*.pyo
+*.pyd
+*.so
+
+.venv/
+venv/
+env/
+ENV/
+
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+coverage.xml
+htmlcov/
+.tox/
+.nox/
+.ipynb_checkpoints/
+
+build/
+dist/
+site/
+*.egg-info/
+.eggs/
+
+# =========================
+# .NET / Visual Studio
+# =========================
+.vs/
+**/bin/
+**/obj/
+*.user
+*.suo
+*.userosscache
+*.sln.docstates
+*.csproj.user
+*.vbproj.user
+*.rsuser
+
+# =========================
+# NuGet
+# =========================
+*.nupkg
+packages/
+.nuget/
+
+# =========================
+# Docker / Compose
+# =========================
+docker-compose.override.yml
+*.pid
+
+# =========================
+# Misc generated files
+# =========================
+*.cache
+*.tmp
+*.temp
+
+# =========================
+# ASP.NET Config
+# =========================
+appsettings.json
+appsettings.*.json
+
+# Keep template/sample configs
+!appsettings.Development.json
+!appsettings.Example.json
