@@ -1,7 +1,7 @@
 import grpc
 import logging
 from dataclasses import dataclass
-from protos.generated import language_detector_pb2, language_detector_pb2_grpc
+from protos.generated.language.detector.v1 import language_detector_pb2, language_detector_pb2_grpc
 
 logger = logging.getLogger(__name__)
 

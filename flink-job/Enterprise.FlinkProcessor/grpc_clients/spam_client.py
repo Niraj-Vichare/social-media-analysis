@@ -2,7 +2,7 @@
 
 from dataclasses import dataclass
 import logging
-from protos.generated import spam_pb2, spam_pb2_grpc
+from protos.generated.spam.detector.v1 import spam_pb2, spam_pb2_grpc
 
 import grpc
 

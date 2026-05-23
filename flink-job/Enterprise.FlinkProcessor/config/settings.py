@@ -3,10 +3,10 @@ from models.grpc_config import GrpcServiceConfig
 
 # KAFKA
 KAFKA_BOOTSTRAP_SERVERS = os.getenv("KAFKA_BOOTSTRAP_SERVERS", "localhost:9092")
-KAFKA_RAW_COMMENTS_TOPIC = os.getenv("KAFKA_RAW_COMMENTS_TOPIC", "raw-comments")
+KAFKA_RAW_COMMENTS_TOPIC = os.getenv("KAFKA_RAW_COMMENTS_TOPIC", "comments-topic")
 KAFKA_ENRICHED_COMMENTS_TOPIC = os.getenv(
     "KAFKA_ENRICHED_COMMENTS_TOPIC",
-    "enriched-comments",
+    "comments-enriched",
 )
 KAFKA_CONSUMER_GROUP_ID = os.getenv(
     "KAFKA_CONSUMER_GROUP_ID",

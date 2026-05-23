@@ -1,3 +1,302 @@
-version: '1.0'
-
 services:
+
+  # ───────────────────────────────────────────
+  # Zookeeper
+  # ───────────────────────────────────────────
+  zookeeper:
+    image: confluentinc/cp-zookeeper:7.6.0
+    container_name: zookeeper
+    environment:
+      ZOOKEEPER_CLIENT_PORT: 2181
+      ZOOKEEPER_TICK_TIME: 2000
+    ports:
+      - "2181:2181"
+    volumes:
+      - zookeeper-data:/var/lib/zookeeper/data
+      - zookeeper-logs:/var/lib/zookeeper/log
+    healthcheck:
+      test: ["CMD", "zookeeper-shell", "localhost:2181", "ls", "/"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+
+  # ───────────────────────────────────────────
+  # Kafka
+  # Internal  (container → container): kafka:29092
+  # External  (your .NET on host):     localhost:9092
+  # ───────────────────────────────────────────
+  kafka:
+    image: confluentinc/cp-kafka:7.6.0
+    container_name: kafka
+    depends_on:
+      zookeeper:
+        condition: service_healthy
+    ports:
+      - "9092:9092"
+      - "29092:29092"
+    environment:
+      KAFKA_BROKER_ID: 1
+      KAFKA_ZOOKEEPER_CONNECT: zookeeper:2181
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: PLAINTEXT:PLAINTEXT,PLAINTEXT_HOST:PLAINTEXT
+      KAFKA_LISTENERS: PLAINTEXT://0.0.0.0:29092,PLAINTEXT_HOST://0.0.0.0:9092
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:29092,PLAINTEXT_HOST://localhost:9092
+      KAFKA_INTER_BROKER_LISTENER_NAME: PLAINTEXT
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "false"
+      KAFKA_LOG_RETENTION_HOURS: 168
+    volumes:
+      - kafka-data:/var/lib/kafka/data
+    healthcheck:
+      test: ["CMD", "kafka-broker-api-versions", "--bootstrap-server", "localhost:9092"]
+      interval: 15s
+      timeout: 10s
+      retries: 10
+    restart: unless-stopped
+
+  # ───────────────────────────────────────────
+  # Topic initializer — runs once then exits
+  # ───────────────────────────────────────────
+  kafka-init:
+    image: confluentinc/cp-kafka:7.6.0
+    container_name: kafka-init
+    depends_on:
+      kafka:
+        condition: service_healthy
+    entrypoint: ["/bin/bash", "-c"]
+    command: >
+      kafka-topics --create --if-not-exists
+      --bootstrap-server kafka:29092
+      --topic comments.raw
+      --partitions 3
+      --replication-factor 1 &&
+      kafka-topics --create --if-not-exists
+      --bootstrap-server kafka:29092
+      --topic comments.enriched
+      --partitions 3
+      --replication-factor 1 &&
+      kafka-topics --create --if-not-exists
+      --bootstrap-server kafka:29092
+      --topic comments.dlq
+      --partitions 1
+      --replication-factor 1 &&
+      echo '✅ Topics created:' &&
+      kafka-topics --list --bootstrap-server kafka:29092
+    restart: "no"
+
+  # ───────────────────────────────────────────
+  # Kafka UI — http://localhost:8080
+  # ───────────────────────────────────────────
+  kafka-ui:
+    image: provectuslabs/kafka-ui:latest
+    container_name: kafka-ui
+    depends_on:
+      kafka:
+        condition: service_healthy
+    ports:
+      - "8080:8080"
+    environment:
+      KAFKA_CLUSTERS_0_NAME: local
+      KAFKA_CLUSTERS_0_BOOTSTRAPSERVERS: kafka:29092
+    restart: unless-stopped
+
+  # ───────────────────────────────────────────
+  # PostgreSQL
+  # Credentials from .env file
+  # Must match CommentService appsettings.json
+  # ───────────────────────────────────────────
+  postgres:
+    image: postgres:16-alpine
+    container_name: postgres
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-social_media}
+      POSTGRES_USER: ${POSTGRES_USER:-root}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-social@media}
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-root} -d ${POSTGRES_DB:-social_media}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+
+  # ───────────────────────────────────────────
+  # Redis
+  # Used by SpamFilterDetection + CommentService
+  # ───────────────────────────────────────────
+  redis:
+    image: redis:7-alpine
+    container_name: redis
+    command: redis-server --appendonly yes
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+
+  # ───────────────────────────────────────────
+  # SpamFilterDetection — .NET gRPC service
+  # Port 50052
+  # Needs Redis for velocity + duplicate signals
+  # ───────────────────────────────────────────
+  spam-detection:
+    build:
+      context: .
+      dockerfile: services/Enterprise.SpamFilterDetection/Dockerfile
+    container_name: spam-detection
+    ports:
+      - "50052:50052"
+    environment:
+      RedisConnection__HostName: redis
+      RedisConnection__Port: "6379"
+      RedisConnection__UserName: ""
+      RedisConnection__Password: ""
+      ASPNETCORE_URLS: http://+:50052
+    depends_on:
+      redis:
+        condition: service_healthy
+    restart: unless-stopped
+
+  # ───────────────────────────────────────────
+  # LanguageDetection — Python gRPC service
+  # Port 50051
+  # ───────────────────────────────────────────
+  language-detection:
+    build:
+      context: .
+      dockerfile: services/Enterprise.LanguageDetection/Dockerfile
+    container_name: language-detection
+    ports:
+      - "50051:50051"
+    restart: unless-stopped
+
+  # ───────────────────────────────────────────
+  # ContentClassifier — Python gRPC service
+  # Port 50053
+  # NOTE: downloads ~1.6GB BART model on first run
+  # LLM_ENABLED=False until Gemini key is set
+  # ───────────────────────────────────────────
+  content-classifier:
+    build:
+      context: .
+      dockerfile: services/Enterprise.ContentClassifier/Dockerfile
+    container_name: content-classifier
+    ports:
+      - "50053:50053"
+    environment:
+      LLM_ENABLED: "False"
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+    restart: unless-stopped
+
+  # ───────────────────────────────────────────
+  # Flink JobManager
+  # Coordinates the cluster
+  # Web UI: http://localhost:8081
+  # ───────────────────────────────────────────
+  flink-jobmanager:
+    build:
+      context: ./flink-job
+      dockerfile: Dockerfile
+    container_name: flink-jobmanager
+    command: jobmanager
+    ports:
+      - "8081:8081"
+    environment:
+      FLINK_PROPERTIES: |
+        jobmanager.rpc.address: flink-jobmanager
+        rest.address: 0.0.0.0
+        state.checkpoints.dir: file:///flink/checkpoints
+    volumes:
+      - flink-checkpoints:/flink/checkpoints
+    healthcheck:
+      test: ["CMD-SHELL", "curl -f http://localhost:8081/overview >/dev/null 2>&1"]
+      interval: 15s
+      timeout: 10s
+      retries: 10
+    restart: unless-stopped
+
+  # ───────────────────────────────────────────
+  # Flink TaskManager
+  # Executes EnrichmentOperator.map()
+  # 2 task slots = 2 parallel enrichment tasks
+  # ───────────────────────────────────────────
+  flink-taskmanager:
+    build:
+      context: ./flink-job
+      dockerfile: Dockerfile
+    container_name: flink-taskmanager
+    command: taskmanager
+    depends_on:
+      flink-jobmanager:
+        condition: service_healthy
+    environment:
+      FLINK_PROPERTIES: |
+        jobmanager.rpc.address: flink-jobmanager
+        taskmanager.numberOfTaskSlots: 2
+        state.checkpoints.dir: file:///flink/checkpoints
+    volumes:
+      - flink-checkpoints:/flink/checkpoints
+    restart: unless-stopped
+
+  # ───────────────────────────────────────────
+  # Flink Job Submitter — one shot, then exits
+  # Excluded from default docker-compose up
+  # Run ONLY after gRPC services are healthy:
+  #   docker-compose --profile flink up flink-job-submit
+  # ───────────────────────────────────────────
+  flink-job-submit:
+    build:
+      context: ./flink-job
+      dockerfile: Dockerfile
+    container_name: flink-job-submit
+    depends_on:
+      flink-jobmanager:
+        condition: service_healthy
+      flink-taskmanager:
+        condition: service_started
+      # kafka-init:
+      #   condition: service_completed_successfully
+      spam-detection:
+        condition: service_started
+      language-detection:
+        condition: service_started
+    environment:
+      KAFKA_BOOTSTRAP_SERVERS: kafka:29092
+      KAFKA_RAW_COMMENTS_TOPIC: comments-topic
+      KAFKA_ENRICHED_COMMENTS_TOPIC: comments-enriched
+      KAFKA_CONSUMER_GROUP_ID: enterprise-flink-processor
+      SPAM_SERVICE_HOST: spam-detection
+      SPAM_SERVICE_PORT: "50052"
+      LANGUAGE_SERVICE_HOST: language-detection
+      LANGUAGE_SERVICE_PORT: "50051"
+      FLINK_PARALLELISM: "2"
+    entrypoint: ["/bin/sh", "-c"]
+    command: |
+      "
+      cd /opt/flink-job && \
+      flink run \
+        --jobmanager flink-jobmanager:8081 \
+        --parallelism 2 \
+        --python main.py
+      "
+    restart: "no"
+    profiles:
+      - flink
+
+volumes:
+  zookeeper-data:
+  zookeeper-logs:
+  kafka-data:
+  postgres-data:
+  redis-data:
+  flink-checkpoints:

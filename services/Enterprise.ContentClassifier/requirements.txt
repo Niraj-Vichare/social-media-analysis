@@ -1,5 +1,10 @@
 # ML / Inference
+# Remove this line
 torch==2.2.0
+
+# Add these two lines at the top
+# --extra-index-url https://download.pytorch.org/whl/cpu
+# torch==2.2.0+cpu
 transformers==4.46.3        # latest stable; 4.35 has a known BART tokenizer bug
 numpy==1.26.4               # compatible with torch 2.1.1
 accelerate==0.26.0          # required by transformers for device_map

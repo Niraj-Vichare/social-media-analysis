@@ -13,10 +13,10 @@ def serve():
         server
     )
 
-    server.add_insecure_port("[::]:50052")
+    server.add_insecure_port("[::]:50051")
     server.start()
 
-    print("Language Detector running on port 50052")
+    print("Language Detector running on port 50051")
 
     server.wait_for_termination()
 

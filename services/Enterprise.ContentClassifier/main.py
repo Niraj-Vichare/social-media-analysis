@@ -3,7 +3,7 @@ from concurrent import futures
 
 from config.setting import get_settings, get_logger
 
-import protos.generated.content.classifier.v1.content_classifier_pb2_grpc as content_classifier_pb2_grpc
+from protos.generated.content.classifier.v1 import content_classifier_pb2_grpc
 import services as RuleBasedClassifier
 import services as GeminiBasedClassifier
 import services as BertBasedClassifier
