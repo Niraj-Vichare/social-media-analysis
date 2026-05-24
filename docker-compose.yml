@@ -24,7 +24,7 @@ services:
   # ───────────────────────────────────────────
   # Kafka
   # Internal  (container → container): kafka:29092
-  # External  (your .NET on host):     localhost:9092
+  # External  (host):                  localhost:9092
   # ───────────────────────────────────────────
   kafka:
     image: confluentinc/cp-kafka:7.6.0
@@ -82,7 +82,7 @@ services:
       --topic comments.dlq
       --partitions 1
       --replication-factor 1 &&
-      echo '✅ Topics created:' &&
+      echo 'Topics created:' &&
       kafka-topics --list --bootstrap-server kafka:29092
     restart: "no"
 
@@ -104,8 +104,6 @@ services:
 
   # ───────────────────────────────────────────
   # PostgreSQL
-  # Credentials from .env file
-  # Must match CommentService appsettings.json
   # ───────────────────────────────────────────
   postgres:
     image: postgres:16-alpine
@@ -127,7 +125,6 @@ services:
 
   # ───────────────────────────────────────────
   # Redis
-  # Used by SpamFilterDetection + CommentService
   # ───────────────────────────────────────────
   redis:
     image: redis:7-alpine
@@ -147,7 +144,6 @@ services:
   # ───────────────────────────────────────────
   # SpamFilterDetection — .NET gRPC service
   # Port 50052
-  # Needs Redis for velocity + duplicate signals
   # ───────────────────────────────────────────
   spam-detection:
     build:
@@ -165,6 +161,11 @@ services:
     depends_on:
       redis:
         condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "timeout 3 bash -c 'cat /dev/null > /dev/tcp/localhost/50052' 2>/dev/null && echo ok || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 8
     restart: unless-stopped
 
   # ───────────────────────────────────────────
@@ -174,39 +175,62 @@ services:
   language-detection:
     build:
       context: .
-      dockerfile: services/Enterprise.LanguageDetection/Dockerfile
+      dockerfile: services/enterprise_language_detection/Dockerfile
     container_name: language-detection
     ports:
       - "50051:50051"
+    healthcheck:
+      test: ["CMD-SHELL", "timeout 3 bash -c 'cat /dev/null > /dev/tcp/localhost/50051' 2>/dev/null && echo ok || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 8
     restart: unless-stopped
 
   # ───────────────────────────────────────────
   # ContentClassifier — Python gRPC service
   # Port 50053
-  # NOTE: downloads ~1.6GB BART model on first run
-  # LLM_ENABLED=False until Gemini key is set
+  # NOTE: downloads ~1.6 GB BART model on first run
+  # Set LLM_ENABLED=True in .env once you have a Gemini key
   # ───────────────────────────────────────────
   content-classifier:
     build:
       context: .
-      dockerfile: services/Enterprise.ContentClassifier/Dockerfile
+      dockerfile: services/enterprise_content_classifier/Dockerfile
     container_name: content-classifier
     ports:
       - "50053:50053"
     environment:
-      LLM_ENABLED: "False"
+      LLM_ENABLED: ${LLM_ENABLED:-False}
       GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "timeout 3 bash -c 'cat /dev/null > /dev/tcp/localhost/50053' 2>/dev/null && echo ok || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 30s   # much shorter now that model is pre-baked
+
+  # ───────────────────────────────────────────
+  # FakeMetaProducer — publishes CSV comments to Kafka
+  # ───────────────────────────────────────────
+  fake-meta-producer:
+    build:
+      context: .
+      dockerfile: services/Enterprise.FakeMetaProducer/Dockerfile
+    container_name: fake-meta-producer
+    depends_on:
+      kafka:
+        condition: service_healthy
     restart: unless-stopped
 
   # ───────────────────────────────────────────
   # Flink JobManager
-  # Coordinates the cluster
   # Web UI: http://localhost:8081
   # ───────────────────────────────────────────
   flink-jobmanager:
     build:
-      context: ./flink-job
-      dockerfile: Dockerfile
+      context: .
+      dockerfile: flink-job/Dockerfile
     container_name: flink-jobmanager
     command: jobmanager
     ports:
@@ -215,9 +239,6 @@ services:
       FLINK_PROPERTIES: |
         jobmanager.rpc.address: flink-jobmanager
         rest.address: 0.0.0.0
-        state.checkpoints.dir: file:///flink/checkpoints
-    volumes:
-      - flink-checkpoints:/flink/checkpoints
     healthcheck:
       test: ["CMD-SHELL", "curl -f http://localhost:8081/overview >/dev/null 2>&1"]
       interval: 15s
@@ -227,13 +248,12 @@ services:
 
   # ───────────────────────────────────────────
   # Flink TaskManager
-  # Executes EnrichmentOperator.map()
   # 2 task slots = 2 parallel enrichment tasks
   # ───────────────────────────────────────────
   flink-taskmanager:
     build:
-      context: ./flink-job
-      dockerfile: Dockerfile
+      context: .
+      dockerfile: flink-job/Dockerfile
     container_name: flink-taskmanager
     command: taskmanager
     depends_on:
@@ -243,52 +263,56 @@ services:
       FLINK_PROPERTIES: |
         jobmanager.rpc.address: flink-jobmanager
         taskmanager.numberOfTaskSlots: 2
-        state.checkpoints.dir: file:///flink/checkpoints
-    volumes:
-      - flink-checkpoints:/flink/checkpoints
+      SPAM_SERVICE_HOST: spam-detection
+      SPAM_SERVICE_PORT: "50052"
+      LANGUAGE_SERVICE_HOST: language-detection
+      LANGUAGE_SERVICE_PORT: "50051"
+      CONTENT_CLASSIFIER_HOST: content-classifier
+      CONTENT_CLASSIFIER_PORT: "50053"
+      KAFKA_BOOTSTRAP_SERVERS: kafka:29092
+      KAFKA_RAW_COMMENTS_TOPIC: comments.raw
+      KAFKA_ENRICHED_COMMENTS_TOPIC: comments.enriched
+      KAFKA_CONSUMER_GROUP_ID: enterprise-flink-processor
+      FLINK_PARALLELISM: "2"
     restart: unless-stopped
 
   # ───────────────────────────────────────────
   # Flink Job Submitter — one shot, then exits
-  # Excluded from default docker-compose up
-  # Run ONLY after gRPC services are healthy:
-  #   docker-compose --profile flink up flink-job-submit
+  # Run with:  docker compose --profile flink up flink-job-submit
+  # Wait until gRPC services are healthy before submitting.
   # ───────────────────────────────────────────
   flink-job-submit:
     build:
-      context: ./flink-job
-      dockerfile: Dockerfile
+      context: .
+      dockerfile: flink-job/Dockerfile
     container_name: flink-job-submit
     depends_on:
       flink-jobmanager:
         condition: service_healthy
       flink-taskmanager:
         condition: service_started
-      # kafka-init:
-      #   condition: service_completed_successfully
       spam-detection:
         condition: service_started
       language-detection:
         condition: service_started
+      content-classifier:
+        condition: service_healthy
     environment:
       KAFKA_BOOTSTRAP_SERVERS: kafka:29092
-      KAFKA_RAW_COMMENTS_TOPIC: comments-topic
-      KAFKA_ENRICHED_COMMENTS_TOPIC: comments-enriched
+      KAFKA_RAW_COMMENTS_TOPIC: comments.raw
+      KAFKA_ENRICHED_COMMENTS_TOPIC: comments.enriched
       KAFKA_CONSUMER_GROUP_ID: enterprise-flink-processor
       SPAM_SERVICE_HOST: spam-detection
       SPAM_SERVICE_PORT: "50052"
       LANGUAGE_SERVICE_HOST: language-detection
       LANGUAGE_SERVICE_PORT: "50051"
+      CONTENT_CLASSIFIER_HOST: content-classifier
+      CONTENT_CLASSIFIER_PORT: "50053"
       FLINK_PARALLELISM: "2"
-    entrypoint: ["/bin/sh", "-c"]
-    command: |
-      "
-      cd /opt/flink-job && \
-      flink run \
-        --jobmanager flink-jobmanager:8081 \
-        --parallelism 2 \
-        --python main.py
-      "
+    command:
+      - /bin/sh
+      - -c
+      - "cd /opt/flink-job && flink run --jobmanager flink-jobmanager:8081 --parallelism 2 --python main.py"
     restart: "no"
     profiles:
       - flink
@@ -299,4 +323,3 @@ volumes:
   kafka-data:
   postgres-data:
   redis-data:
-  flink-checkpoints:

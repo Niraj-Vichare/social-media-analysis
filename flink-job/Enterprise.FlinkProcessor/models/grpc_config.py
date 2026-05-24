@@ -1,5 +1,4 @@
-from attr import dataclass
-
+from dataclasses import dataclass
 
 @dataclass(frozen=True)
 class GrpcServiceConfig:

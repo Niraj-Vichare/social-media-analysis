@@ -38,9 +38,9 @@ class SpamDetectionClient:
     def check_comment(self, comment_id:str, comment_text:str,username:str,user_id:str) -> SpamResult:
         try:
 
-            request = spam_pb2.CommentRequest(
+            request = spam_pb2.CheckCommentRequest(
                 comment_id=comment_id,
-                comment_text=comment_text,
+                comment=comment_text,
                 username=username,
                 user_id=user_id
             )

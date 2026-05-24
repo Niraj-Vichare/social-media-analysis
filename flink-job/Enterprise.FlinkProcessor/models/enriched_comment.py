@@ -1,7 +1,7 @@
 from dataclasses import dataclass, asdict
 from typing import Any
-
-
+ 
+ 
 @dataclass(frozen=True)
 class EnrichedComment:
     comment_id: str
@@ -14,8 +14,11 @@ class EnrichedComment:
     signal_scores: dict[str, float]
     language: str
     language_confidence: float
+    content_label: str
+    content_confidence: float
+    content_tier: str
     enriched_at: str
     processing_ms: float
-
+ 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)

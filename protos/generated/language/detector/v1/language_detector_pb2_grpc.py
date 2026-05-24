@@ -35,7 +35,7 @@ class LanguageDetectionServiceStub(object):
             channel: A grpc.Channel.
         """
         self.DetectLanguage = channel.unary_unary(
-                '/language.detector.v1.LanguageDetectionService/DetectLanguage',
+                '/protos.language.detector.v1.LanguageDetectionService/DetectLanguage',
                 request_serializer=language_dot_detector_dot_v1_dot_language__detector__pb2.DetectLanguageRequest.SerializeToString,
                 response_deserializer=language_dot_detector_dot_v1_dot_language__detector__pb2.DetectLanguageResponse.FromString,
                 _registered_method=True)
@@ -60,9 +60,9 @@ def add_LanguageDetectionServiceServicer_to_server(servicer, server):
             ),
     }
     generic_handler = grpc.method_handlers_generic_handler(
-            'language.detector.v1.LanguageDetectionService', rpc_method_handlers)
+            'protos.language.detector.v1.LanguageDetectionService', rpc_method_handlers)
     server.add_generic_rpc_handlers((generic_handler,))
-    server.add_registered_method_handlers('language.detector.v1.LanguageDetectionService', rpc_method_handlers)
+    server.add_registered_method_handlers('protos.language.detector.v1.LanguageDetectionService', rpc_method_handlers)
 
 
  # This class is part of an EXPERIMENTAL API.
@@ -83,7 +83,7 @@ class LanguageDetectionService(object):
         return grpc.experimental.unary_unary(
             request,
             target,
-            '/language.detector.v1.LanguageDetectionService/DetectLanguage',
+            '/protos.language.detector.v1.LanguageDetectionService/DetectLanguage',
             language_dot_detector_dot_v1_dot_language__detector__pb2.DetectLanguageRequest.SerializeToString,
             language_dot_detector_dot_v1_dot_language__detector__pb2.DetectLanguageResponse.FromString,
             options,

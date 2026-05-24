@@ -27,7 +27,7 @@ class LanguageDetectionClient:
     def detect_language(self, comment_id:str, comment_text:str) -> LanguageResult:
         try:
 
-            request = language_detector_pb2.LanguageRequest(
+            request = language_detector_pb2.DetectLanguageRequest(
                 comment_id=comment_id,
                 comment=comment_text,
             )
@@ -53,10 +53,9 @@ class LanguageDetectionClient:
             )
             return self._default_result(comment_id)
         
-    @staticmethod
-    def _map_response(response) -> LanguageResult:
+    def _map_response(self, response) -> LanguageResult:
         return LanguageResult(
-            comment_id=response.comment_id,
+            comment_id="",  # not in proto response
             language=response.language,
             confidence=response.confidence,
         )
@@ -72,4 +71,3 @@ class LanguageDetectionClient:
     def close(self) -> None:
         self._channel.close()
         logger.info("LanguageDetectionClient channel closed → %s", self._address)
-    

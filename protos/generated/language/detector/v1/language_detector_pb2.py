@@ -24,17 +24,17 @@ _sym_db = _symbol_database.Default()
 
 
 
-DESCRIPTOR = _descriptor_pool.Default().AddSerializedFile(b'\n,language/detector/v1/language_detector.proto\x12\x14language.detector.v1\"<\n\x15\x44\x65tectLanguageRequest\x12\x12\n\ncomment_id\x18\x01 \x01(\t\x12\x0f\n\x07\x63omment\x18\x02 \x01(\t\">\n\x16\x44\x65tectLanguageResponse\x12\x10\n\x08language\x18\x01 \x01(\t\x12\x12\n\nconfidence\x18\x02 \x01(\x02\x32\x87\x01\n\x18LanguageDetectionService\x12k\n\x0e\x44\x65tectLanguage\x12+.language.detector.v1.DetectLanguageRequest\x1a,.language.detector.v1.DetectLanguageResponseb\x06proto3')
+DESCRIPTOR = _descriptor_pool.Default().AddSerializedFile(b'\n,language/detector/v1/language_detector.proto\x12\x1bprotos.language.detector.v1\"<\n\x15\x44\x65tectLanguageRequest\x12\x12\n\ncomment_id\x18\x01 \x01(\t\x12\x0f\n\x07\x63omment\x18\x02 \x01(\t\">\n\x16\x44\x65tectLanguageResponse\x12\x10\n\x08language\x18\x01 \x01(\t\x12\x12\n\nconfidence\x18\x02 \x01(\x02\x32\x95\x01\n\x18LanguageDetectionService\x12y\n\x0e\x44\x65tectLanguage\x12\x32.protos.language.detector.v1.DetectLanguageRequest\x1a\x33.protos.language.detector.v1.DetectLanguageResponseb\x06proto3')
 
 _globals = globals()
 _builder.BuildMessageAndEnumDescriptors(DESCRIPTOR, _globals)
 _builder.BuildTopDescriptorsAndMessages(DESCRIPTOR, 'language.detector.v1.language_detector_pb2', _globals)
 if not _descriptor._USE_C_DESCRIPTORS:
   DESCRIPTOR._loaded_options = None
-  _globals['_DETECTLANGUAGEREQUEST']._serialized_start=70
-  _globals['_DETECTLANGUAGEREQUEST']._serialized_end=130
-  _globals['_DETECTLANGUAGERESPONSE']._serialized_start=132
-  _globals['_DETECTLANGUAGERESPONSE']._serialized_end=194
-  _globals['_LANGUAGEDETECTIONSERVICE']._serialized_start=197
-  _globals['_LANGUAGEDETECTIONSERVICE']._serialized_end=332
+  _globals['_DETECTLANGUAGEREQUEST']._serialized_start=77
+  _globals['_DETECTLANGUAGEREQUEST']._serialized_end=137
+  _globals['_DETECTLANGUAGERESPONSE']._serialized_start=139
+  _globals['_DETECTLANGUAGERESPONSE']._serialized_end=201
+  _globals['_LANGUAGEDETECTIONSERVICE']._serialized_start=204
+  _globals['_LANGUAGEDETECTIONSERVICE']._serialized_end=353
 # @@protoc_insertion_point(module_scope)

@@ -1,6 +1,6 @@
 syntax = "proto3";
 
-package language.detector.v1;
+package protos.language.detector.v1;
 
 service LanguageDetectionService {
   rpc DetectLanguage(DetectLanguageRequest) returns (DetectLanguageResponse);
