@@ -21,7 +21,7 @@ namespace Enterprise.FakeMetaProducer
         }
 
         public List<RawComments> ReadAll()
-        {
+            {
             if (!File.Exists(_csvPath))
                 throw new FileNotFoundException($"CSV file not found: {_csvPath}");
 
