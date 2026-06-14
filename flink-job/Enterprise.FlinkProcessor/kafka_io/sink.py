@@ -14,20 +14,45 @@ logger = logging.getLogger(__name__)
 
 
 def build_enriched_comments_sink() -> KafkaSink:
+    """
+    Create and configure a Kafka sink for enriched comments.
+
+    - Writes records to the enriched comments Kafka topic.
+    - Serializes records as strings.
+    - Uses AT_LEAST_ONCE delivery guarantees.
+    - Connects to the configured Kafka cluster.
+
+    Returns:
+        KafkaSink: Configured Kafka sink instance.
+    """
+    # Define how records should be converted into Kafka messages.
     serializer = (
         KafkaRecordSerializationSchema.builder()
+        # Destination Kafka topic.
         .set_topic(KAFKA_ENRICHED_COMMENTS_TOPIC)
+        # Serialize each record as a string before sending to Kafka.
         .set_value_serialization_schema(SimpleStringSchema())
+        # Build the serializer configuration.
         .build()
     )
 
     return (
         KafkaSink.builder()
+        # Kafka brokers to connect to.
         .set_bootstrap_servers(KAFKA_BOOTSTRAP_SERVERS)
+        # Use the serializer defined above.
         .set_record_serializer(serializer)
-        # AT_LEAST_ONCE: no Kafka transactions needed, records flush on each checkpoint.
-        # EXACTLY_ONCE requires .set_transactional_id_prefix(...) and Kafka
-        # transaction support — without it the sink silently never commits.
+        # Delivery guarantee:
+        #
+        # AT_LEAST_ONCE:
+        #   - No records are lost.
+        #   - Duplicate records may occur after failures/restarts.
+        #   - Records are committed on checkpoints.
+        #
+        # EXACTLY_ONCE:
+        #   - No duplicates and no loss.
+        #   - Requires Kafka transactions.
+        #   - Requires transactional_id_prefix configuration.
         .set_delivery_guarantee(DeliveryGuarantee.AT_LEAST_ONCE)
         .build()
     )
@@ -37,6 +62,17 @@ def add_enriched_comments_sink(
     stream: DataStream,
     name: str = "enriched-comments",
 ) -> None:
+    """
+    Attach the Kafka sink to the enriched comments stream.
+
+    Args:
+        stream: DataStream containing enriched comments.
+        name: Human-readable sink name shown in Flink UI.
+
+    Returns:
+        None
+    """
+
     logger.info(
         "Adding Kafka sink | bootstrap_servers=%s topic=%s",
         KAFKA_BOOTSTRAP_SERVERS,
