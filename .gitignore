@@ -95,3 +95,5 @@ appsettings.*.json
 # Keep template/sample configs
 !appsettings.Development.json
 !appsettings.Example.json
+# Local archives
+*.zip
