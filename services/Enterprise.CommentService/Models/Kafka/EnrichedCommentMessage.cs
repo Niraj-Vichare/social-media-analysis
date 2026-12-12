@@ -1,64 +1,68 @@
-// Models/Kafka/EnrichedCommentMessage.cs
+using System.Text.Json.Serialization;
+
 namespace Enterprise.CommentService.Models.Kafka
 {
-    /// <summary>
-    /// Represents the JSON message Flink publishes to comments.enriched topic.
-    /// Contains the original comment data PLUS results from all three gRPC services.
-    /// 
-    /// IMPORTANT:
-    /// - IDs are strings not Guid — Flink/Java serializes UUIDs as strings
-    /// - Scores are float not decimal — Java uses float
-    /// - Must match exactly what FlinkProcessor serializes — any mismatch
-    ///   causes silent deserialization failures (null fields, no exception)
-    /// </summary>
     public class EnrichedCommentMessage
     {
-        // Original comment data (from comments.raw) 
-        // These come from the webhook payload Flink consumed originally
+        [JsonPropertyName("comment_id")]
+        public long CommentId { get; set; }          // long not int � Flink sends 3.41E+16
 
-        public int CommentId { get; set; }
+        [JsonPropertyName("instagram_comment_id")]
         public string InstagramCommentId { get; set; } = string.Empty;
-        public string PostId { get; set; } = string.Empty;
-        public int CreatorId { get; set; }
-        public string Username { get; set; } = string.Empty;
-        public string UserId { get; set; } = string.Empty;
-        public string Text { get; set; } = string.Empty;
-        public string? ParentCommentId { get; set; }
-        public DateTimeOffset CreatedAt { get; set; }                  // original Instagram timestamp
 
-        // From SpamFilterDetection gRPC
+        [JsonPropertyName("post_id")]
+        public string PostId { get; set; } = string.Empty;
+
+        [JsonPropertyName("creator_id")]
+        public int CreatorId { get; set; }
+
+        [JsonPropertyName("username")]
+        public string Username { get; set; } = string.Empty;
+
+        [JsonPropertyName("user_id")]
+        public string UserId { get; set; } = string.Empty;
+
+        [JsonPropertyName("comment_text")]           // Flink sends "comment_text" not "text"
+        public string Text { get; set; } = string.Empty;
+
+        [JsonPropertyName("parent_comment_id")]
+        public string? ParentCommentId { get; set; }
+
+        [JsonPropertyName("created_at")]
+        public DateTimeOffset CreatedAt { get; set; }
+
+        [JsonPropertyName("is_spam")]
         public bool IsSpam { get; set; }
+
+        [JsonPropertyName("spam_score")]
         public float SpamScore { get; set; }
 
-        // {"keyword_match": 0.9, "velocity": 0.4, "duplicate_hash": 0.0}
+        [JsonPropertyName("signal_scores")]
         public Dictionary<string, float> SignalScores { get; set; } = new();
 
-        // ["keyword_match", "velocity"] — only signals that actually fired
+        [JsonPropertyName("triggered_signals")]
         public List<string> TriggeredSignals { get; set; } = new();
 
-        // From LanguageDetection gRPC 
+        [JsonPropertyName("language")]
         public string Language { get; set; } = "unknown";
+
+        [JsonPropertyName("language_confidence")]
         public float LanguageConfidence { get; set; }
 
-        // From ContentClassifier gRPC 
-        public string PrimaryLabel { get; set; } = string.Empty;  // "Query / Question"
-        public float PrimaryScore { get; set; }                  // 0.91
-        public string TierUsed { get; set; } = string.Empty;  // "tier1" | "tier2" | "tier3"
-        public string Reason { get; set; } = string.Empty;  // Gemini explanation if tier3
+        [JsonPropertyName("content_label")]          // Flink sends "content_label" not "primary_label"
+        public string PrimaryLabel { get; set; } = string.Empty;
 
-        // [{"label": "question", "score": 0.91}, {"label": "abusive", "score": 0.12}]
-        public List<LabelScore> AllLabels { get; set; } = new();
+        [JsonPropertyName("content_confidence")]     // Flink sends "content_confidence" not "primary_score"
+        public float PrimaryScore { get; set; }
 
-        // Pipeline metadata
-        // Flink adds these after all gRPC calls complete
+        [JsonPropertyName("content_tier")]           // Flink sends "content_tier" not "tier_used"
+        public string TierUsed { get; set; } = string.Empty;
 
-        public DateTimeOffset ProcessedAt { get; set; }  // when Flink finished
-        public int TotalPipelineLatencyMs { get; set; }  // total time across all 3 services
+        [JsonPropertyName("enriched_at")]            // Flink sends "enriched_at" not "processed_at"
+        public DateTimeOffset ProcessedAt { get; set; }
+
+        [JsonPropertyName("processing_ms")]          // Flink sends "processing_ms"
+        public int TotalPipelineLatencyMs { get; set; }
     }
 
-    public class LabelScore
-    {
-        public string Label { get; set; } = string.Empty;
-        public float Score { get; set; }
-    }
 }

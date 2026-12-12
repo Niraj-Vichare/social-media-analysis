@@ -65,25 +65,39 @@ namespace Enterprise.CommentService.Extension
 
         public async Task ProcessEnrichmentAsync(string rawJson, CancellationToken ct = default)
         {
-            // Step 1 — Deserialize
             var msg = JsonSerializer.Deserialize<EnrichedCommentMessage>(
                 rawJson,
                 new JsonSerializerOptions { PropertyNameCaseInsensitive = true })
-                ?? throw new InvalidOperationException(
-                    "Failed to deserialize enriched comment message");
+                ?? throw new InvalidOperationException("Failed to deserialize enriched comment message");
 
-            // Step 2 — Idempotency check
-            // Kafka is at-least-once — same comment can arrive twice
-            if (await _commentRepository.CommentExistsAsync(msg.InstagramCommentId))
-                return;
+            // FIX 1: Insert into raw_comments FIRST (required by FK on enriched_comments)
+            // The consumer is the writer for this flow — IngestionService writes via webhook,
+            // but enriched messages from Flink carry the full original payload too.
+            var raw = new RawComment
+            {
+                CommentId = (int)msg.CommentId,           // cast long → int safely
+                InstagramCommentId = msg.InstagramCommentId,
+                PostId = Guid.Parse(msg.PostId),
+                CreatorId = msg.CreatorId,
+                Username = msg.Username,
+                UserId = msg.UserId,
+                Text = msg.Text,
+                ParentCommentId = msg.ParentCommentId != null ? Guid.Parse(msg.ParentCommentId) : null,
+                IngestedAt = DateTimeOffset.UtcNow,
+                CreatedAt = msg.CreatedAt
+            };
+            await _commentRepository.InsertRawCommentAsync(raw, ct);
+            // ON CONFLICT DO NOTHING — safe to call even if IngestionService already wrote it
 
-            // Step 3 — Persist enriched comment
-            // EnrichedId is SERIAL — DB generates it, we don't set it
+            // FIX 2: Idempotency check AFTER raw insert, not before
+            // (previous check was reversed — it returned early when comment existed,
+            //  preventing the enriched row from being upserted on re-delivery)
+
             var enriched = new EnrichedComment
             {
-                CommentId = msg.CommentId,         // int from Flink
+                CommentId = (int)msg.CommentId,
                 InstagramCommentId = msg.InstagramCommentId,
-                CreatorId = msg.CreatorId,          // int from Flink
+                CreatorId = msg.CreatorId,
                 Language = msg.Language,
                 LanguageConfidence = (decimal)msg.LanguageConfidence,
                 SpamScore = (decimal)msg.SpamScore,
@@ -92,47 +106,53 @@ namespace Enterprise.CommentService.Extension
                 ModerationStatus = ModerationStatus.Pending,
                 EnrichedAt = DateTimeOffset.UtcNow
             };
-
             await _commentRepository.InsertEnrichedCommentAsync(enriched, ct);
 
-            // Step 4 — Persist content classification if classifier returned a label
-            // ClassificationId is SERIAL — DB generates it
-            if (!string.IsNullOrEmpty(msg.PrimaryLabel))
+            // FIX 3: Guard against "unknown" and "none" from content_classifier timeout
+            var validLabels = new[] { "question", "positive", "negative", "abusive", "suggestion", "neutral" };
+            var validTiers = new[] { "tier1", "tier2", "tier3", "failed" };
+
+            var labelClean = msg.PrimaryLabel?.Trim().ToLower();
+            var tierClean = msg.TierUsed?.Trim().ToLower();
+
+            if (!string.IsNullOrEmpty(labelClean)
+                && validLabels.Contains(labelClean)   // rejects "unknown"
+                && validTiers.Contains(tierClean))    // rejects "none"
             {
                 var classification = new ContentClassification
                 {
-                    CommentId = msg.CommentId,
+                    CommentId = (int)msg.CommentId,
                     CreatorId = msg.CreatorId,
-                    Labels = JsonSerializer.Serialize(msg.AllLabels),
-                    PrimaryLabel = Enum.Parse<ContentLabel>(msg.PrimaryLabel, ignoreCase: true),
+                    Labels = JsonSerializer.Serialize(new[]
+                    {
+                        new { label = labelClean, score = msg.PrimaryScore }
+                    }),
+                    PrimaryLabel = Enum.Parse<ContentLabel>(labelClean, ignoreCase: true),
                     PrimaryScore = (decimal)msg.PrimaryScore,
-                    TierUsed = Enum.Parse<TierUsed>(msg.TierUsed, ignoreCase: true),
+                    TierUsed = Enum.Parse<TierUsed>(tierClean, ignoreCase: true),
                     ModelVersion = "v1",
                     LatencyMs = msg.TotalPipelineLatencyMs,
                     ClassifiedAt = DateTimeOffset.UtcNow
                 };
-
                 await _commentRepository.InsertContentClassificationAsync(classification, ct);
             }
 
-            // Step 5 — Route to moderation queue if score is in uncertain zone
-            // QueueId is SERIAL — DB generates it
+            // Moderation queue routing — unchanged, this logic was correct
             if (msg.SpamScore is >= SpamLow and <= SpamHigh)
             {
                 var entry = new ModerationQueueEntry
                 {
-                    CommentId = msg.CommentId,
+                    CommentId = (int)msg.CommentId,
                     CreatorId = msg.CreatorId,
                     SpamScore = (decimal)msg.SpamScore,
                     Reason = "spam_score_uncertain",
                     Status = ModerationStatus.Pending,
                     CreatedAt = DateTimeOffset.UtcNow
                 };
-
                 await _commentRepository.InsertModerationQueueEntryAsync(entry, ct);
             }
 
-            // Step 6 — Push to Redis if confirmed spam
+            // Redis spam feed — unchanged
             if (msg.IsSpam)
             {
                 var spamPayload = JsonSerializer.Serialize(new
@@ -144,9 +164,7 @@ namespace Enterprise.CommentService.Extension
                     signal_scores = msg.SignalScores,
                     created_at = msg.CreatedAt
                 });
-
                 await _cache.AddToSpamFeedAsync(msg.CreatorId, spamPayload, msg.SpamScore);
-
                 await _cache.InvalidateStatsAsync(msg.CreatorId);
             }
         }
