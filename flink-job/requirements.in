@@ -1,0 +1,8 @@
+# Top-level dependencies of the PyFlink enrichment job (Python 3.10 in the flink:1.18.1-java11 image).
+# Regenerate the lock with:
+#   uv pip compile flink-job/requirements.in -o flink-job/requirements.txt --python-version 3.10 --python-platform x86_64-manylinux_2_28
+# protobuf must stay < 4.24 (apache-beam < 2.49, pulled in by apache-flink 1.18.1);
+# protos/generated is produced by grpcio-tools 1.62.3 for exactly this reason.
+apache-flink==1.18.1
+grpcio==1.62.3
+protobuf==4.23.4

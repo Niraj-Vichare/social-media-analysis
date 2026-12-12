@@ -1,0 +1,2 @@
+# Runtime dependency of the DLQ replay CLI (Python >= 3.10).
+confluent-kafka==2.16.2

@@ -13,30 +13,12 @@ Scoring rationale:
   These are calibrated against the Tier 1 threshold (default 0.85),
   meaning 1-2 signals deliberately escalate to Tier 2.
 """
-
-
-"""
-Tier 1: Rule-Based Classifier
-
-Fastest layer (10-20ms). Pure keyword/pattern matching — no ML, no model loading.
-Handles the ~60% of comments that are unambiguous.
-
-Scoring rationale:
-  Signals are designed to be independent indicators. Each additional
-  independent signal multiplicatively reduces the chance of a false positive.
-  1 signal: plausible match  → 0.60
-  2 signals: likely match    → 0.80
-  3+ signals: strong match   → 0.95
-  These are calibrated against the Tier 1 threshold (default 0.85),
-  meaning 1-2 signals deliberately escalate to Tier 2.
-"""
 import re
-import logging
 
-from config.categories import CATEGORIES
-from models.Tier1Result import Tier1Result
+from enterprise_content_classifier.config.categories import CATEGORIES
+from enterprise_content_classifier.config.setting import get_logger
+from enterprise_content_classifier.models.Tier1Result import Tier1Result
 
-from config.setting import get_logger
 logger = get_logger(__name__)
 
 _SIGNAL_CONFIDENCE: dict[int, float] = {
@@ -47,7 +29,22 @@ _SIGNAL_CONFIDENCE: dict[int, float] = {
 _SIGNAL_CONFIDENCE_DEFAULT = 0.95
 
 
+def _term_pattern(term: str) -> re.Pattern:
+    """Whole-word match for a keyword or phrase.
+
+    Boundaries are only asserted on sides that start/end with a word character, so terms beginning or
+    ending with emoji/punctuation still match (``\\b`` next to a non-word char never does; ST-18).
+    Phrases used to match as bare substrings ("love the" inside "glove they").
+    """
+    escaped = re.escape(term.lower())
+    prefix = r"(?<!\w)" if re.match(r"\w", term) else ""
+    suffix = r"(?!\w)" if re.search(r"\w$", term) else ""
+    return re.compile(prefix + escaped + suffix)
+
+
 class RuleBasedClassifier:
+    """Tier 1: keyword/pattern signals per category; confidence grows with the number of matched signals."""
+
     def __init__(self) -> None:
         self.complied: dict[str, dict[str, list[tuple[str, re.Pattern]]]] = {}
 
@@ -57,16 +54,7 @@ class RuleBasedClassifier:
             self.complied[label] = {}
 
             for key_type, items in keyword_config.items():
-                if key_type == "patterns":
-                    self.complied[label][key_type] = [
-                        (pattern, re.compile(re.escape(pattern.lower())))
-                        for pattern in items
-                    ]
-                else:
-                    self.complied[label][key_type] = [
-                        (kw, re.compile(rf"\b{re.escape(kw.lower())}\b"))
-                        for kw in items
-                    ]
+                self.complied[label][key_type] = [(term, _term_pattern(term)) for term in items]
 
     def classify(self, comment: str, confidence_threshold: float) -> Tier1Result:
         """

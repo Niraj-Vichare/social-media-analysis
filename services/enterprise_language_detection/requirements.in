@@ -1,0 +1,8 @@
+# Top-level runtime dependencies (Python 3.11). Lock:
+#   uv pip compile requirements.in -o requirements.txt --python-version 3.11 --python-platform x86_64-manylinux_2_28
+# protos/generated is protoc 25 gencode (grpcio-tools 1.62.3); it runs on protobuf 4.23 (Flink) and 6.x (here).
+# protobuf >= 6.33.5 fixes PYSEC-2026-1805/1806.
+grpcio>=1.76,<2
+grpcio-health-checking>=1.76,<2
+protobuf>=6.33.5,<7
+langdetect==1.0.9

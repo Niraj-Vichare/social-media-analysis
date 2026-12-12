@@ -1,28 +1,168 @@
-# ML / Inference
-# Remove this line
-#torch==2.2.0
-
-# Add these two lines at the top
---extra-index-url https://download.pytorch.org/whl/cpu
-torch==2.2.0+cpu
-transformers==4.46.3        # latest stable; 4.35 has a known BART tokenizer bug
-numpy==1.26.4               # compatible with torch 2.1.1
-accelerate==0.26.0          # required by transformers for device_map
-
-# Config & validation
-pydantic==2.4.2
-pydantic-settings==2.1.0    # BaseSettings lives here in pydantic v2
-
-# gRPC (you're building a gRPC service)
-grpcio==1.80.0
-grpcio-tools==1.80.0
-protobuf==6.31.1
-
-# Observability
-structlog==24.1.0            # optional but better than rolling your own JsonFormatter
-
-# Dev / testing only — keep out of prod image
-# pytest==7.4.4
-# pytest-asyncio==0.23.3
-
-google-genai == 1.10.0 # or latest; required only if LLM_ENABLED=True
+# Fully pinned lock generated from requirements.in (see header there). Do not edit by hand.
+annotated-doc==0.0.7
+    # via typer
+annotated-types==0.8.0
+    # via pydantic
+anyio==4.16.0
+    # via
+    #   google-genai
+    #   httpx
+    #   httpx2
+certifi==2026.11.20
+    # via
+    #   httpcore
+    #   httpx
+    #   requests
+cffi==2.1.1
+    # via cryptography
+charset-normalizer==3.5.3
+    # via requests
+click==8.5.1
+    # via huggingface-hub
+cryptography==51.0.1
+    # via google-auth
+filelock==4.5.1
+    # via
+    #   huggingface-hub
+    #   torch
+fsspec==2026.9.0
+    # via
+    #   huggingface-hub
+    #   torch
+google-auth==2.63.5
+    # via google-genai
+google-genai==1.10.0
+    # via -r requirements.in
+grpcio==1.86.0
+    # via
+    #   -r requirements.in
+    #   grpcio-health-checking
+grpcio-health-checking==1.81.2
+    # via -r requirements.in
+h11==0.16.0
+    # via
+    #   httpcore
+    #   httpcore2
+hf-xet==1.8.2
+    # via huggingface-hub
+httpcore==1.0.9
+    # via httpx
+httpcore2==2.18.1
+    # via httpx2
+httpx==0.29.0
+    # via google-genai
+httpx2==2.18.1
+    # via huggingface-hub
+huggingface-hub==2.7.0
+    # via
+    #   kernels
+    #   tokenizers
+    #   transformers
+idna==3.22
+    # via
+    #   anyio
+    #   httpx
+    #   httpx2
+    #   requests
+jinja2==3.1.6
+    # via torch
+kernels==0.19.1
+    # via transformers
+markdown-it-py==4.3.0
+    # via rich
+markupsafe==3.0.4
+    # via jinja2
+mdurl==0.1.2
+    # via markdown-it-py
+mpmath==1.3.0
+    # via sympy
+networkx==3.6.1
+    # via torch
+numpy==1.26.4
+    # via transformers
+packaging==26.4
+    # via
+    #   huggingface-hub
+    #   kernels
+    #   transformers
+protobuf==6.33.6
+    # via
+    #   -r requirements.in
+    #   grpcio-health-checking
+pyasn1==0.6.5
+    # via pyasn1-modules
+pyasn1-modules==0.4.2
+    # via google-auth
+pycparser==3.12
+    # via cffi
+pydantic==2.14.4
+    # via
+    #   -r requirements.in
+    #   google-genai
+    #   pydantic-settings
+    #   typer
+pydantic-core==2.50.5
+    # via pydantic
+pydantic-settings==2.16.4
+    # via -r requirements.in
+pygments==2.21.0
+    # via rich
+python-dotenv==1.2.4
+    # via pydantic-settings
+pyyaml==6.0.4
+    # via
+    #   huggingface-hub
+    #   kernels
+    #   transformers
+regex==2026.12.10
+    # via transformers
+requests==2.34.2
+    # via google-genai
+rich==15.0.0
+    # via typer
+safetensors==0.8.0
+    # via transformers
+setuptools==84.2.1
+    # via torch
+shellingham==1.5.4
+    # via typer
+sympy==1.14.0
+    # via torch
+tokenizers==0.23.3
+    # via transformers
+tomlkit==0.15.3
+    # via kernels
+torch==2.15.0+cpu
+    # via -r requirements.in
+tqdm==4.70.1
+    # via
+    #   huggingface-hub
+    #   transformers
+transformers==5.27.1
+    # via -r requirements.in
+truststore==0.10.5
+    # via
+    #   httpcore2
+    #   httpx2
+typer==0.29.3
+    # via transformers
+typing-extensions==4.16.0
+    # via
+    #   anyio
+    #   google-genai
+    #   grpcio
+    #   httpx2
+    #   huggingface-hub
+    #   pydantic
+    #   pydantic-core
+    #   pydantic-settings
+    #   torch
+    #   typing-inspection
+typing-inspection==0.4.5
+    # via
+    #   pydantic
+    #   pydantic-settings
+urllib3==2.8.0
+    # via requests
+websockets==15.0.1
+    # via google-genai

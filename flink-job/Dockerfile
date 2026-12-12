@@ -1,66 +1,50 @@
-FROM flink:1.18.1
+# syntax=docker/dockerfile:1.6
+# PyFlink enrichment job image (JobManager, TaskManager and job submitter). Build context = repo root.
+# Python 3.10 = Ubuntu jammy system Python in the official flink image; apache-flink 1.18.1 ships wheels
+# up to cp310 only.
 
-# Install Python + JDK + build tools
-RUN apt-get update && \
-    apt-get install -y \
-    python3 \
-    python3-pip \
-    python3-dev \
-    openjdk-17-jdk \
-    build-essential \
-    wget && \
-    rm -rf /var/lib/apt/lists/*
+# ── Stage 1: build the Python virtualenv. A JDK is needed only here: pemja has no aarch64 wheel and builds
+#    against the JDK headers. JAVA_HOME is set by the base image for every architecture.
+FROM eclipse-temurin:11-jdk-jammy AS builder
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends python3 python3-venv python3-dev build-essential \
+ && rm -rf /var/lib/apt/lists/*
+RUN python3 -m venv /opt/venv
+ENV PATH=/opt/venv/bin:$PATH
+COPY flink-job/requirements.txt /tmp/requirements.txt
+RUN pip install --no-cache-dir --upgrade pip==24.3.1 \
+ && pip install --no-cache-dir -r /tmp/requirements.txt \
+ && python -c "import pyflink, grpc, google.protobuf"
 
-# python → python3 symlink required by Flink's PythonDriver (looks for 'python' not 'python3')
-RUN ln -s /usr/bin/python3 /usr/bin/python
+# ── Stage 2: runtime on the official Flink image (Java 11 JRE, jammy).
+FROM flink:1.18.1-java11
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends python3 \
+ && rm -rf /var/lib/apt/lists/*
 
-# JAVA_HOME required by pemja
-ENV JAVA_HOME=/usr/lib/jvm/java-17-openjdk-amd64
+# Kafka connector matching Flink 1.18 (sha256 verified; matches the Maven Central sha1).
+ADD --chown=flink:flink --checksum=sha256:ad001ada5a43aca44341790a1e28135c808034be2e6b6b47e0394ad8d4d2bf0b \
+    https://repo1.maven.org/maven2/org/apache/flink/flink-sql-connector-kafka/3.1.0-1.18/flink-sql-connector-kafka-3.1.0-1.18.jar \
+    /opt/flink/lib/flink-sql-connector-kafka-3.1.0-1.18.jar
 
-# Kafka connector JAR — must match PyFlink version
-RUN wget -P /opt/flink/lib/ \
-    https://repo1.maven.org/maven2/org/apache/flink/flink-sql-connector-kafka/3.1.0-1.18/flink-sql-connector-kafka-3.1.0-1.18.jar
+COPY --from=builder /opt/venv /opt/venv
+ENV PATH=/opt/venv/bin:$PATH \
+    PYTHONPATH=/opt/flink-job \
+    PYTHONDONTWRITEBYTECODE=1
 
-# Step 1: Install apache-flink normally — it bundles a compatible beam internally
-RUN pip install --no-cache-dir apache-flink==1.18.1
+# Only what the job needs: job code and generated gRPC modules (never `COPY . .`).
+COPY --chown=flink:flink flink-job/Enterprise.FlinkProcessor/main.py /opt/flink-job/main.py
+COPY --chown=flink:flink flink-job/Enterprise.FlinkProcessor/flink_processor/ /opt/flink-job/flink_processor/
+COPY --chown=flink:flink protos/__init__.py /opt/flink-job/protos/__init__.py
+COPY --chown=flink:flink protos/generated/ /opt/flink-job/protos/generated/
 
-# Step 2: Install all beam transitive deps that PyFlink needs at runtime
-# avro is required by pyflink/fn_execution/coder_impl_slow.py
-RUN pip install --no-cache-dir \
-    avro-python3 \
-    cloudpickle \
-    cachetools \
-    dill \
-    fastavro \
-    fasteners \
-    httplib2 \
-    objsize \
-    proto-plus \
-    python-dateutil \
-    pytz \
-    regex \
-    requests \
-    "typing-extensions>=3.7.0" \
-    zstandard
-
-# Step 3: Force-reinstall our required versions last so they win
-RUN pip install --no-cache-dir --force-reinstall \
-    "protobuf==6.31.1" \
-    "grpcio==1.80.0" \
-    "grpcio-status==1.80.0"
-
-# Step 4: Job-specific deps
-RUN pip install --no-cache-dir \
-    attrs \
-    py4j==0.10.9.7 \
-    numpy \
-    pandas
-
-# Copy job code and protos
-COPY flink-job/Enterprise.FlinkProcessor/ /opt/flink-job/
-COPY protos/ /opt/flink-job/protos/
-
-# Add protos/generated to PYTHONPATH so absolute imports like 'from language.detector.v1 import ...' resolve
-ENV PYTHONPATH=/opt/flink-job:/opt/flink-job/protos/generated
+# Checkpoint storage (FLINK_CHECKPOINT_DIR=file:///flink-checkpoints); mount a shared volume here on
+# the JobManager and every TaskManager.
+RUN mkdir -p /flink-checkpoints && chown flink:flink /flink-checkpoints
+VOLUME ["/flink-checkpoints"]
 
 WORKDIR /opt/flink-job
+# The base entrypoint drops privileges to the 'flink' user for jobmanager/taskmanager; this makes
+# every other command (e.g. `flink run`) non-root as well.
+USER flink
+EXPOSE 8081

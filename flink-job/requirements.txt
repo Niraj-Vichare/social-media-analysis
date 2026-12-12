@@ -1,0 +1,110 @@
+# Fully pinned lock for the Flink job image. Generated from requirements.in by uv pip compile (see requirements.in). Do not edit by hand.
+apache-beam==2.48.0
+    # via apache-flink
+apache-flink==1.18.1
+    # via -r requirements.in
+apache-flink-libraries==1.18.1
+    # via apache-flink
+avro-python3==1.10.2
+    # via apache-flink
+certifi==2026.11.20
+    # via requests
+charset-normalizer==3.5.3
+    # via requests
+cloudpickle==2.2.1
+    # via
+    #   apache-beam
+    #   apache-flink
+crcmod==1.7
+    # via apache-beam
+dill==0.3.1.1
+    # via apache-beam
+dnspython==2.8.0
+    # via pymongo
+docopt==0.6.2
+    # via hdfs
+fastavro==1.12.2
+    # via
+    #   apache-beam
+    #   apache-flink
+fasteners==0.20
+    # via apache-beam
+find-libpython==0.5.1
+    # via pemja
+grpcio==1.62.3
+    # via
+    #   -r requirements.in
+    #   apache-beam
+hdfs==2.7.3
+    # via apache-beam
+httplib2==0.22.0
+    # via
+    #   apache-beam
+    #   apache-flink
+idna==3.22
+    # via requests
+numpy==1.24.4
+    # via
+    #   apache-beam
+    #   apache-flink
+    #   pandas
+    #   pyarrow
+objsize==0.6.1
+    # via apache-beam
+orjson==3.13.0
+    # via apache-beam
+pandas==2.3.3
+    # via apache-flink
+pemja==0.3.0
+    # via apache-flink
+proto-plus==1.27.1
+    # via apache-beam
+protobuf==4.23.4
+    # via
+    #   -r requirements.in
+    #   apache-beam
+    #   apache-flink
+    #   proto-plus
+py4j==0.10.9.7
+    # via apache-flink
+pyarrow==11.0.0
+    # via
+    #   apache-beam
+    #   apache-flink
+pydot==1.4.2
+    # via apache-beam
+pymongo==4.18.3
+    # via apache-beam
+pyparsing==3.3.3
+    # via
+    #   httplib2
+    #   pydot
+python-dateutil==2.9.0.post0
+    # via
+    #   apache-beam
+    #   apache-flink
+    #   pandas
+pytz==2026.6
+    # via
+    #   apache-beam
+    #   apache-flink
+    #   pandas
+regex==2026.9.29
+    # via apache-beam
+requests==2.34.2
+    # via
+    #   apache-beam
+    #   apache-flink
+    #   hdfs
+six==1.17.0
+    # via
+    #   hdfs
+    #   python-dateutil
+typing-extensions==4.16.0
+    # via apache-beam
+tzdata==2026.6
+    # via pandas
+urllib3==2.8.0
+    # via requests
+zstandard==0.25.0
+    # via apache-beam

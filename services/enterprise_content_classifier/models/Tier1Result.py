@@ -1,5 +1,5 @@
 from dataclasses import dataclass,field
-from config.setting import get_settings
+from enterprise_content_classifier.config.setting import get_settings
 
 @dataclass
 class Tier1Result:

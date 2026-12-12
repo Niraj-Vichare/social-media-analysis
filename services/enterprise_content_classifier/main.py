@@ -1,140 +1,110 @@
+"""gRPC servicer and server entry point: ``python -m enterprise_content_classifier.main``.
+
+Status mapping (ST-17): text longer than the contract limit -> INVALID_ARGUMENT; unexpected error ->
+INTERNAL with a generic message (exception type logged with ``comment_id``, never the text).
+Admission is bounded with ``maximum_concurrent_rpcs`` (excess -> RESOURCE_EXHAUSTED; ST-16).
+``grpc.health.v1`` reports SERVING once the models are loaded; SIGTERM drains gracefully.
+"""
+from __future__ import annotations
+
+import signal
+import threading
+from concurrent import futures
 from time import monotonic
 
 import grpc
-from concurrent import futures
+from grpc_health.v1 import health, health_pb2, health_pb2_grpc
 
-from config.setting import get_settings, get_logger
-
-from protos.generated.content.classifier.v1 import content_classifier_pb2
-from protos.generated.content.classifier.v1 import content_classifier_pb2_grpc
-from services.bert_based import ZeroShotClassifier
-from services.rule_based import RuleBasedClassifier
-from services.gemini_based import GeminiBasedClassifier
+from enterprise_content_classifier.classifier import TieredClassifier
+from enterprise_content_classifier.config.setting import Settings, get_logger, get_settings
+from enterprise_content_classifier.services.bert_based import ZeroShotClassifier
+from enterprise_content_classifier.services.gemini_based import GeminiBasedClassifier
+from enterprise_content_classifier.services.rule_based import RuleBasedClassifier
+from protos.generated.content.classifier.v1 import content_classifier_pb2, content_classifier_pb2_grpc
 
 logger = get_logger(__name__)
 
+SERVICE_NAME = "protos.content.classifier.v1.ContentClassifierService"
+MAX_TEXT_LENGTH = 5000  # comments.raw v1 text maxLength
 
-class ContentClassifierService(
-    content_classifier_pb2_grpc.ContentClassifierServiceServicer
-):
-    """Implementation of ContentClassifier gRPC service."""
-    def __init__(self):
-        cfg = get_settings()
 
-        self._rule_classifier = RuleBasedClassifier()
-        self._gemini_classifier = GeminiBasedClassifier() if cfg.llm_enabled else None
-        self._bert_classifier = ZeroShotClassifier() if cfg.tier2_enabled else None
-    
+class ContentClassifierService(content_classifier_pb2_grpc.ContentClassifierServiceServicer):
+    """Implements ``Classify`` on top of :class:`TieredClassifier`."""
+
+    def __init__(self, classifier: TieredClassifier):
+        self._classifier = classifier
+
     def Classify(self, request, context):
-        t0 = monotonic()
-        cfg = get_settings()
-
-        # Tier 1: Rule-based
-        tier1 = self._rule_classifier.classify(request.text, cfg.rulebased_threshold)
-        if tier1.is_confident:
-            return content_classifier_pb2.ClassifyResponse(
-                comment_id=request.comment_id,
-                label=tier1.label,
-                confidence=tier1.confidence,
-                tier_used="rule_based",
-                latency_ms=int((monotonic() - t0) * 1000),
-                failed=False,
-                matched_signals=tier1.matched_signals,
-                all_scores=tier1.all_rules,
-            )
-
-        # Tier 2: BERT
-        if self._bert_classifier is not None:
-            tier2 = self._bert_classifier.classify(
-                comment=request.text,
-                multi_label=False,
-                confidence_threshold=cfg.ml_threshold,
-            )
-            if tier2.is_confident and tier2.label:
-                return content_classifier_pb2.ClassifyResponse(
-                    comment_id=request.comment_id,
-                    label=tier2.label,
-                    confidence=tier2.confidence,
-                    tier_used="bert",
-                    latency_ms=int((monotonic() - t0) * 1000),
-                    failed=False,
-                    all_scores=tier2.all_scores,
-                )
-
-        # Tier 3: Gemini
-        if self._gemini_classifier is not None:
-            tier3 = self._gemini_classifier.classify(request.text)
-            return content_classifier_pb2.ClassifyResponse(
-                comment_id=request.comment_id,
-                label=tier3.label,
-                confidence=tier3.confidence,
-                tier_used="gemini",
-                latency_ms=int((monotonic() - t0) * 1000),
-                failed=tier3.failed,
-                reason=tier3.reason,
-            )
-
-        # Fallback: best rule-based guess
-        best_label = max(tier1.all_rules, key=tier1.all_rules.get) if tier1.all_rules else ""
+        """Classify ``request.text``; see module docstring for the status mapping."""
+        if len(request.text) > MAX_TEXT_LENGTH:
+            context.abort(grpc.StatusCode.INVALID_ARGUMENT, f"text exceeds {MAX_TEXT_LENGTH} characters")
+        started = monotonic()
+        try:
+            result = self._classifier.classify(request.text)
+        except Exception as exc:  # mapped to INTERNAL; no exception text to the client
+            logger.error("classification failed",
+                         extra={"comment_id": request.comment_id, "error_type": type(exc).__name__})
+            context.abort(grpc.StatusCode.INTERNAL, "classification failed")
         return content_classifier_pb2.ClassifyResponse(
             comment_id=request.comment_id,
-            label=best_label,
-            confidence=tier1.all_rules.get(best_label, 0.0),
-            tier_used="rule_based_fallback",
-            latency_ms=int((monotonic() - t0) * 1000),
-            failed=False,
-            reason="below all thresholds — best guess",
-            all_scores=tier1.all_rules,
+            label=result.label,
+            confidence=result.confidence,
+            tier_used=result.tier,
+            latency_ms=int((monotonic() - started) * 1000),
+            failed=result.failed,
+            reason=result.reason,
+            all_scores=result.all_scores,
+            matched_signals=result.matched_signals,
         )
 
 
-
-def _build_server(cfg) -> grpc.Server:
-    server = grpc.server(
-        futures.ThreadPoolExecutor(max_workers=cfg.grpc_max_workers),
-        options=[
-            ("grpc.max_send_message_length", 50 * 1024 * 1024),
-            ("grpc.max_receive_message_length", 50 * 1024 * 1024),
-            ("grpc.keepalive_time_ms", 10_000),
-            ("grpc.keepalive_timeout_ms", 5_000),
-        ],
+def build_classifier(cfg: Settings) -> TieredClassifier:
+    """Create the tiers enabled by configuration (loads the zero-shot model when ``tier2_enabled``)."""
+    return TieredClassifier(
+        cfg,
+        RuleBasedClassifier(),
+        ZeroShotClassifier(cfg) if cfg.tier2_enabled else None,
+        GeminiBasedClassifier(cfg),
     )
-
-    content_classifier_pb2_grpc.add_ContentClassifierServiceServicer_to_server(
-        ContentClassifierService(),
-        server,
-    )
-
-    server.add_insecure_port(f"[::]:{cfg.grpc_port}")
-
-    return server
 
 
 def serve() -> None:
-    configuration = get_settings()
-
-    server = _build_server(configuration)
-
-    server.start()
-
-    logger.info(
-        "ContentClassifier gRPC server ready",
-        extra={
-            "port": configuration.grpc_port,
-            "max_workers": configuration.grpc_max_workers,
-            "tier2_model": configuration.tier2_model,
-            "llm_enabled": configuration.llm_enabled,
-            "environment": configuration.environment,
-        },
+    """Start the server, flip health to SERVING after model load, drain on SIGTERM/SIGINT."""
+    cfg = get_settings()
+    server = grpc.server(
+        futures.ThreadPoolExecutor(max_workers=cfg.grpc_max_workers),
+        maximum_concurrent_rpcs=cfg.grpc_max_concurrent_rpcs,
+        options=[("grpc.max_receive_message_length", 1024 * 1024)],
     )
+    health_servicer = health.HealthServicer()
+    health_pb2_grpc.add_HealthServicer_to_server(health_servicer, server)
+    for name in ("", SERVICE_NAME):
+        health_servicer.set(name, health_pb2.HealthCheckResponse.NOT_SERVING)
+    server.add_insecure_port(f"[::]:{cfg.grpc_port}")
+    server.start()  # health answers NOT_SERVING while the model loads
 
+    content_classifier_pb2_grpc.add_ContentClassifierServiceServicer_to_server(
+        ContentClassifierService(build_classifier(cfg)), server)
+    for name in ("", SERVICE_NAME):
+        health_servicer.set(name, health_pb2.HealthCheckResponse.SERVING)
+    logger.info("content classifier ready", extra={
+        "port": cfg.grpc_port, "tier2_enabled": cfg.tier2_enabled, "tier2_model": cfg.tier2_model,
+        "llm_enabled": cfg.llm_enabled, "gemini_model": cfg.gemini_model})
+
+    stopping = threading.Event()
+
+    def _stop(signum, _frame):
+        if stopping.is_set():
+            return
+        stopping.set()
+        logger.info("shutting down", extra={"signal": signum})
+        health_servicer.enter_graceful_shutdown()
+        server.stop(cfg.shutdown_grace_seconds)
+
+    signal.signal(signal.SIGTERM, _stop)
+    signal.signal(signal.SIGINT, _stop)
     server.wait_for_termination()
 
 
-def main() -> None:
-    logger.info("ContentClassifier service starting")
-    serve()
-
-
 if __name__ == "__main__":
-    main()
+    serve()
