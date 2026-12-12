@@ -1,61 +1,47 @@
-﻿using System.Text.RegularExpressions;
+using System.Text.RegularExpressions;
 using Enterprise.SpamFilterDetection.Models;
 
-namespace Enterprise.SpamFilterDetection.Signals
+namespace Enterprise.SpamFilterDetection.Signals;
+
+/// <summary>
+/// Weak evidence from the username. Counts: each distinct spam keyword appearing as a whole token (letter
+/// boundaries, so "darwin"/"edwin" do not contain "win" — audit BE-S-34), a run of ≥4 trailing digits, and a length
+/// outside Instagram's 3–30. 0 hits → 0, 1 → 0.3, 2 → 0.6, ≥3 → 1.0. Pure function; never touches Redis.
+/// </summary>
+public sealed class UsernamePatternSignal : ISpamSignal
 {
-    public sealed class UsernamePatternSignal : ISpamSignal
+    public const string SignalName = "UsernamePatternSignal";
+    public const int MinUsernameLength = 3;
+    public const int MaxUsernameLength = 30;
+
+    private static readonly TimeSpan MatchTimeout = TimeSpan.FromMilliseconds(50);
+
+    // Keyword must not be preceded or followed by a letter: "win_free_iphone" hits win+free; "darwin" does not.
+    private static readonly Regex KeywordToken = new(
+        @"(?<![a-z])(follow|followers|likes|promo|free|giveaway|win|winner|crypto|airdrop|cash|bonus)(?![a-z])",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Compiled, MatchTimeout);
+
+    private static readonly Regex TrailingDigits = new(@"\d{4,}$", RegexOptions.CultureInvariant | RegexOptions.Compiled, MatchTimeout);
+
+    public string Name => SignalName;
+
+    public Task<double> EvaluateAsync(CommentContext context, CancellationToken ct) =>
+        Task.FromResult(Score(context.Username));
+
+    /// <summary>Scores a username (exposed for tests).</summary>
+    public static double Score(string? username)
     {
-        // ── Constants ────────────────────────────────────────────
-        public string Name => "UsernamePatternSignal";
+        var name = username?.Trim() ?? string.Empty;
+        var hits = KeywordToken.Matches(name).Select(m => m.Value.ToLowerInvariant()).Distinct().Count();
+        if (TrailingDigits.IsMatch(name)) hits++;
+        if (name.Length is < MinUsernameLength or > MaxUsernameLength) hits++;
 
-        private const int MinUsernameLength = 3;
-        private const int MaxUsernameLength = 30;
-
-        private static readonly Regex TrailingDigitsPattern = new(@"\d{4,}$", RegexOptions.Compiled);
-
-        private static readonly string[] SpamKeywords =
+        return hits switch
         {
-            "follow", "promo", "free",
-            "official", "giveaway", "win"
+            0 => 0.0,
+            1 => 0.3,
+            2 => 0.6,
+            _ => 1.0,
         };
-
-        // ── Scoring ──────────────────────────────────────────────
-        public Task<float> EvaluateScore(CommentContext context)
-        {
-            var username = context.Username?.ToLower() ?? string.Empty;
-
-            var matchCount = CountSignals(username);
-
-            var score = matchCount switch
-            {
-                0 => 0.0f,
-                1 => 0.3f,
-                _ => 1.0f
-            };
-
-            return Task.FromResult(score);
-        }
-
-        // ── Private helpers ──────────────────────────────────────
-        private static int CountSignals(string username)
-        {
-            var count = 0;
-
-            if (HasTrailingDigits(username)) count++;
-            if (ContainsSpamKeyword(username)) count++;
-            if (HasSuspiciousLength(username)) count++;
-
-            return count;
-        }
-
-        private static bool HasTrailingDigits(string username) =>
-            TrailingDigitsPattern.IsMatch(username);
-
-        private static bool ContainsSpamKeyword(string username) =>
-            SpamKeywords.Any(keyword => username.Contains(keyword));
-
-        private static bool HasSuspiciousLength(string username) =>
-            username.Length < MinUsernameLength ||
-            username.Length > MaxUsernameLength;
     }
 }

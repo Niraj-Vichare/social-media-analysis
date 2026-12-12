@@ -1,50 +1,39 @@
-using Enterprise.CreatorService.Protos;
-using Enterprise.IngestionService.Kafka;
-using Enterprise.IngestionService.Middleware;
-using Enterprise.IngestionService.Models;
-using Enterprise.IngestionService.Services;
-using Enterprise.Shared.Kafka;
-using Enterprise.Shared.Models;
+using Enterprise.IngestionService;
+using Enterprise.IngestionService.Webhooks;
+using Enterprise.Shared.Web.Auth;
+using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 
 var builder = WebApplication.CreateBuilder(args);
 
-builder.Services.AddControllers();
-builder.Services.AddEndpointsApiExplorer();
-builder.Services.AddSwaggerGen();
+builder.Logging.ClearProviders();
+if (builder.Environment.IsDevelopment())
+    builder.Logging.AddSimpleConsole(o => o.IncludeScopes = true);
+else
+    builder.Logging.AddJsonConsole(o =>
+    {
+        o.IncludeScopes = true;
+        o.UseUtcTimestamp = true;
+        o.TimestampFormat = "yyyy-MM-ddTHH:mm:ss.fffZ";
+    });
 
-// Settings
-builder.Services.Configure<MetaSettings>(
-    builder.Configuration.GetSection("Meta"));
-builder.Services.Configure<KafkaConfig>(
-    builder.Configuration.GetSection("Kafka"));
-
-// gRPC client CreatorService
-builder.Services.AddGrpcClient<CreatorService.CreatorServiceClient>(options =>
-{
-    options.Address = new Uri(
-        builder.Configuration["Grpc:CreatorServiceUrl"]
-        ?? throw new InvalidOperationException(
-            "Missing Grpc:CreatorServiceUrl"));
-});
-
-// App services
-builder.Services.AddSingleton<IKafkaProducer, KafkaProducer>();
-builder.Services.AddScoped<ICreatorServiceClient, CreatorServiceClient>();
-builder.Services.AddScoped<ISignatureValidator, SignatureValidator>();
-builder.Services.AddScoped<IWebhookService, WebhookService>();
+builder.Services.AddIngestionService(builder.Configuration);
 
 var app = builder.Build();
 
-app.UseMiddleware<ExceptionMiddleware>();
+// No UseHttpsRedirection (BE-S-11): TLS terminates in front of the container and Meta's POSTs must not be redirected.
+// No authentication middleware: the X-Hub-Signature-256 HMAC is the webhook's authentication.
+app.UseSmaPipelineHead();
+app.UseRouting();
+app.UseRateLimiter();
 
-if (app.Environment.IsDevelopment())
+app.MapInstagramWebhook();
+app.MapHealthChecks("/health/live", new HealthCheckOptions { Predicate = _ => false });
+app.MapHealthChecks("/health/ready", new HealthCheckOptions
 {
-    app.UseSwagger();
-    app.UseSwaggerUI();
-}
-
-app.UseHttpsRedirection();
-app.UseAuthorization();
-app.MapControllers();
+    Predicate = check => check.Tags.Contains(IngestionServiceCollectionExtensions.ReadyTag),
+});
 
 app.Run();
+
+/// <summary>Entry point; public partial so integration tests can host it with WebApplicationFactory.</summary>
+public partial class Program;

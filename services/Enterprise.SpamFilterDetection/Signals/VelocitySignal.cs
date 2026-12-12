@@ -1,56 +1,32 @@
-﻿using Enterprise.SpamFilterDetection.Models;
+using Enterprise.SpamFilterDetection.Models;
 using Enterprise.SpamFilterDetection.Redis;
-using StackExchange.Redis;
 
-namespace Enterprise.SpamFilterDetection.Signals
+namespace Enterprise.SpamFilterDetection.Signals;
+
+/// <summary>
+/// Burst detection: how many comments the same <c>user_id</c> posted in the last <see cref="Window"/>.
+/// ≤3 → 0, 4–5 → 0.3, 6–10 → 0.7, &gt;10 → 1. No baseline score for normal users (the old 0.1 floor inflated every
+/// noisy-OR score). Throws if Redis is unavailable (the scorer isolates it).
+/// </summary>
+public sealed class VelocitySignal(ISpamSignalStore store, TimeProvider time) : ISpamSignal
 {
-    public class VelocitySignal : ISpamSignal
+    public const string SignalName = "VelocitySignal";
+    public static readonly TimeSpan Window = TimeSpan.FromSeconds(60);
+
+    public string Name => SignalName;
+
+    public async Task<double> EvaluateAsync(CommentContext context, CancellationToken ct)
     {
-        private const string VELOCITY_REDIS_KEY = "spam-scorer:velocity:{0}"; 
-        public ICacheService _cacheService;
-        public VelocitySignal(ICacheService cacheService)
-        {
-            _cacheService = cacheService;
-        }
-        public string Name => "VelocitySignal";
-
-        public async Task<float> EvaluateScore(CommentContext context)
-        {
-            // Placeholder implementation: In a real implementation, this would check the user's comment history and calculate the velocity of comments.
-            // For example, it could check how many comments the user has made in the last hour and assign a score based on that.
-            var redisKey = string.Format(context.Username, VELOCITY_REDIS_KEY);
-            var now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
-            // 60s interval window.
-            var windowStart = now - 60;
-
-            // STEP 1 — add current comment
-            await _cacheService.AddToSortedSetAsync(redisKey, context.CommentId, now);
-
-            // STEP 2 — remove comments older than 60s
-            await _cacheService.RemoveRangeByScoreAsync(redisKey, 0, windowStart);
-
-            // STEP 3 — count remaining in window
-            var count = await _cacheService.GetSortedSetCountAsync(redisKey);
-
-            // STEP 4 — cleanup inactive users
-            await _cacheService.SetExpiryAsync(redisKey, TimeSpan.FromMinutes(5));
-
-            if (count <= 2)
-            {
-                return 0.1f;
-            }else if(count <= 5)
-            {
-                return 0.3f;
-            }
-            else if(count <= 10)
-            {
-                return 0.7f;
-            }
-            else
-            {
-                return 1.0f;
-            }
-        }
-
+        var count = await store.RecordVelocityAsync(context.UserId, context.CommentId, time.GetUtcNow(), Window);
+        return ScoreForCount(count);
     }
+
+    /// <summary>Maps a per-window comment count to s_i.</summary>
+    public static double ScoreForCount(long count) => count switch
+    {
+        <= 3 => 0.0,
+        <= 5 => 0.3,
+        <= 10 => 0.7,
+        _ => 1.0,
+    };
 }

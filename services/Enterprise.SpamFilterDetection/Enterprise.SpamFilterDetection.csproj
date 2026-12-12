@@ -4,18 +4,25 @@
     <TargetFramework>net8.0</TargetFramework>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
+    <RootNamespace>Enterprise.SpamFilterDetection</RootNamespace>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <!-- CS1591: summaries are required on public types/non-obvious members by review, not on every member. -->
+    <NoWarn>$(NoWarn);CS1591</NoWarn>
   </PropertyGroup>
 
   <ItemGroup>
-    <PackageReference Include="Grpc.AspNetCore" Version="2.57.0" />
+    <PackageReference Include="Google.Protobuf" Version="3.34.1" />
+    <PackageReference Include="Grpc.AspNetCore" Version="2.80.0" />
+    <PackageReference Include="Grpc.AspNetCore.HealthChecks" Version="2.80.0" />
     <PackageReference Include="Grpc.Tools" Version="2.80.0">
       <PrivateAssets>all</PrivateAssets>
       <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
     </PackageReference>
     <PackageReference Include="StackExchange.Redis" Version="2.12.14" />
   </ItemGroup>
-	<ItemGroup>
-		<Protobuf Include="..\..\protos\spam\detector\v1\spam.proto"
-				  GrpcServices="Server" />
-	</ItemGroup>
+
+  <ItemGroup>
+    <Protobuf Include="..\..\protos\spam\detector\v1\spam.proto" GrpcServices="Server" Link="Protos\spam.proto" />
+  </ItemGroup>
+
 </Project>

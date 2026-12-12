@@ -1,64 +1,54 @@
-using Enterprise.SpamFilterDetection.BusinessLogic;
 using Enterprise.SpamFilterDetection.Configuration;
 using Enterprise.SpamFilterDetection.Redis;
-using Enterprise.SpamFilterDetection.Repositories;
 using Enterprise.SpamFilterDetection.Scoring;
 using Enterprise.SpamFilterDetection.Services;
 using Enterprise.SpamFilterDetection.Signals;
+using Microsoft.Extensions.Options;
 using StackExchange.Redis;
 
 var builder = WebApplication.CreateBuilder(args);
 
-// Add services to the container.
-builder.Services.AddGrpc();
-
-builder.Services.Configure<SignalWeightsConfig>(builder.Configuration.GetSection("SignalWeights"));
-#region Cache System
-// Redis Connection
-builder.Services.AddSingleton<IConnectionMultiplexer>(sp =>
-{
-    return ConnectionMultiplexer.Connect(new ConfigurationOptions
+builder.Logging.ClearProviders();
+if (builder.Environment.IsDevelopment())
+    builder.Logging.AddSimpleConsole(o => o.IncludeScopes = true);
+else
+    builder.Logging.AddJsonConsole(o =>
     {
-        EndPoints =
-        {
-            {
-                builder.Configuration["RedisConnection:HostName"],
-                int.Parse(builder.Configuration["RedisConnection:Port"])
-            }
-        },
-        User = builder.Configuration["RedisConnection:UserName"],   
-        Password = builder.Configuration["RedisConnection:Password"],
-        AbortOnConnectFail = false
+        o.IncludeScopes = true;
+        o.UseUtcTimestamp = true;
+        o.TimestampFormat = "yyyy-MM-ddTHH:mm:ss.fffZ";
     });
-});
-builder.Services.AddSingleton<ICacheService,CacheService>();
-#endregion
 
-# region Database System
-builder.Services.AddScoped<ISpamSignal, KeywordSignal>();
-builder.Services.AddScoped<ISpamSignal, VelocitySignal>();
-builder.Services.AddScoped<ISpamSignal, DuplicateHashSignal>();
-builder.Services.AddScoped<ISpamSignal, UsernamePatternSignal>();
+// Redis (Redis:Configuration may carry a password: env only). Fail fast when missing; tolerate Redis being down at
+// startup (AbortOnConnectFail=false) — Redis-backed signals then fail in isolation until it is reachable.
+var redisConfiguration = builder.Configuration["Redis:Configuration"];
+if (string.IsNullOrWhiteSpace(redisConfiguration))
+    throw new InvalidOperationException("Redis:Configuration is required.");
+var redisOptions = ConfigurationOptions.Parse(redisConfiguration);
+redisOptions.AbortOnConnectFail = false;
+redisOptions.ClientName ??= "spam-detection";
+var redis = await ConnectionMultiplexer.ConnectAsync(redisOptions);
+builder.Services.AddSingleton<IConnectionMultiplexer>(redis);
 
-// Pattern provider chain
-builder.Services.AddScoped<ISpamPatternRepository, SpamPatternRepository>();
-builder.Services.AddScoped<IPatternProvider, PatternProvider>();
+builder.Services.AddSingleton(TimeProvider.System);
+builder.Services.AddSingleton<ISpamSignalStore, RedisSpamSignalStore>();
+builder.Services.AddSingleton<ISpamSignal, KeywordSignal>();
+builder.Services.AddSingleton<ISpamSignal, DuplicateHashSignal>();
+builder.Services.AddSingleton<ISpamSignal, VelocitySignal>();
+builder.Services.AddSingleton<ISpamSignal, UsernamePatternSignal>();
+builder.Services.AddSingleton<ISpamScorer, NoisyOrSpamScorer>();
 
-// Scorer
-builder.Services.AddScoped<ISpamScorer, WeightedSpamScorer>();
+builder.Services.AddOptions<SpamScoringOptions>()
+    .Bind(builder.Configuration.GetSection(SpamScoringOptions.Section))
+    .ValidateOnStart();
+builder.Services.AddSingleton<IValidateOptions<SpamScoringOptions>, SpamScoringOptionsValidator>();
 
-// gRPC service
-builder.Services.AddScoped<SpamDetectionGrpcService>();
-
-
-#endregion
-
-builder.Services.AddMemoryCache();
+builder.Services.AddGrpc(o => o.EnableDetailedErrors = false);
+builder.Services.AddGrpcHealthChecks().AddCheck<RedisHealthCheck>("redis");
 
 var app = builder.Build();
 
-// Configure the HTTP request pipeline.
 app.MapGrpcService<SpamDetectionGrpcService>();
-app.MapGet("/", () => "Communication with gRPC endpoints must be made through a gRPC client. To learn how to create a client, visit: https://go.microsoft.com/fwlink/?linkid=2086909");
+app.MapGrpcHealthChecksService();
 
 app.Run();
