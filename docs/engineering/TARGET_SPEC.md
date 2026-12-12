@@ -7,7 +7,7 @@ If code and this spec disagree, the spec wins. If the spec is wrong, change the 
 
 | Service | Owns (data) | Container port(s) | Host port (compose) | Exposure |
 |---|---|---|---|---|
-| `gateway` (nginx, serves built frontend) | — | 80 | **3000** | public entrypoint |
+| `gateway` (nginx-unprivileged, serves built frontend) | — | 8080 | **3000** | public entrypoint |
 | `creator-service` | schemas `creators`, `auth` | 8080 REST (HTTP/1.1), 8081 gRPC (h2c) | none (via gateway) | REST via gateway; gRPC internal only |
 | `comment-service` | schemas `comments`, `moderation` | 8080 REST | none (via gateway) | via gateway |
 | `ingestion-service` | schema `ingestion` | 8080 REST | **5300** (webhook) | webhook only |
@@ -21,7 +21,7 @@ If code and this spec disagree, the spec wins. If the spec is wrong, change the 
 
 Gateway routes (also mirrored in the Vite dev proxy):
 `/api/auth/*`, `/api/me*`, `/api/creator/*`, `/.well-known/*` → creator-service:8080 ·
-`/api/comments*`, `/api/moderation/*`, `/api/spam/*`, `/api/analytics/*` → comment-service:8080 · everything else → SPA.
+`/api/comments*`, `/api/moderation/*`, `/api/spam/*`, `/api/analytics/*` → comment-service:8080 · unknown `/api/*` → JSON 404; everything else → SPA. Prefix matches are segment-anchored (`^/api/me(/|$)`).
 
 No service may read or write another service's schema. Cross-service references (`creator_id`) are plain integers, not foreign keys.
 
@@ -77,7 +77,8 @@ gRPC `creator.validation.v1.CreatorService` (internal, port 8081) keeps its prot
 | GET `/api/comments/{commentId}` | — | `CommentDto` with `signalScores`, `triggeredSignals`, `degradedServices` |
 | GET `/api/moderation/queue` | `page, pageSize, status` (default `pending`) | paged `ModerationItemDto` |
 | PATCH `/api/moderation/queue/{queueId}` | `{decision: "approve"\|"reject", note?: string(≤500)}` | updated item. Re-sending the same decision is idempotent (200). Changing an existing decision is allowed and recorded (`reviewed_by`, `reviewed_at`). |
-| GET `/api/spam/feed` | `page, pageSize` | paged spam comments (from Postgres; Redis is only a cache) |
+| PATCH `/api/comments/{commentId}/moderation` | `{decision: "approve"\|"reject", note?}` | decides any of the creator's comments, including spam-feed items (D5: a moderator can reverse an automatic spam flag). Updates `enriched_comments.moderation_status` and, if a queue row exists, that row too, in one transaction. Idempotent. |
+| GET `/api/spam/feed` | `page, pageSize` | paged spam comments (served from Postgres; comment-service has no Redis) |
 | GET `/api/analytics/overview` | `from, to` (default last 30 days) | `{totalComments, spamComments, spamRate, pendingModeration, approved, rejected, languages:[{code,count}], labels:[{label,count}], degradedCount}` |
 | GET `/api/analytics/timeseries` | `from, to, interval=day` | `[{bucket, total, spam}]` |
 | GET `/health/live`, `/health/ready` | — | — |
@@ -121,7 +122,7 @@ Replay: `tools/dlq-replay` reads the DLQ and re-publishes `payload` to `source_t
 ## 5. Database (D3)
 
 PostgreSQL 16. Migrations: `db/migrations/V###__description.sql`, applied in order by `db/migrator` (.NET 8 console + DbUp, journal table `public.schema_versions`). Migrations are forward-only; never edit an applied migration.
-Demo seed data is **not** a migration. It lives in `db/seed/` and is run by `scripts/demo-seed`.
+Demo seed data is **not** a migration. It lives in `db/seed/` and is run by `scripts/demo_seed.py` (reset: `scripts/demo_reset.py --yes`).
 
 Idempotency and verdict-preservation rules:
 - `comments.raw_comments` and `comments.enriched_comments` are keyed by `comment_id` (text).
@@ -142,14 +143,14 @@ Idempotency and verdict-preservation rules:
 ## 7. Configuration
 
 - Tracked `appsettings.json` holds **non-secret** defaults only. Secrets come from env vars, using the .NET `__` convention (`ConnectionStrings__Default`, `Meta__AppSecret`, …).
-- `.env.example` at the root lists every variable with placeholder values. `scripts/generate-dev-secrets` creates `.env` with random values; it never overwrites an existing `.env`.
+- `.env.example` at the root lists every variable with placeholder values. `scripts/generate_dev_secrets.py` creates `.env` with random values; it never overwrites an existing `.env`.
 - The frontend uses only `VITE_*` variables, all non-secret (the API base defaults to same-origin `/api`).
 
 ## 8. Spam scoring and moderation routing (D5, approved 2026-12-12)
 
 - **Spam service (owner):** each signal returns `s_i` ∈ [0,1].
   - Final score = `1 − Π(1 − cap_i · s_i)` (noisy-OR).
-  - Default caps: `KeywordSignal 0.85`, `DuplicateHashSignal 0.80`, `VelocitySignal 0.60`, `UsernamePatternSignal 0.50`, `AccountAgeSignal 0.30`.
+  - Default caps: `KeywordSignal 0.85`, `DuplicateHashSignal 0.80`, `VelocitySignal 0.60`, `UsernamePatternSignal 0.50`, `AccountAgeSignal` removed (the request carries no account-age data).
   - `is_spam = score ≥ SpamScoring:SpamThreshold (0.70)`.
   - Caps and thresholds are configuration (`SpamScoring:*`). Calibration tests run on the labelled synthetic dataset.
 - **CommentService routing** (exactly one route per comment):
@@ -176,15 +177,18 @@ Password recovery and email delivery are **not implemented**. The UI must not sh
 | creator | `DataProtection:KeysPath` | `/keys/dataprotection` | dir is secret |
 | creator | `Kestrel:Endpoints:Rest:Url` / `:Grpc:Url` | `http://+:8080` (Http1) / `http://+:8081` (Http2) | |
 | creator | `InstagramApi:BaseUrl` | `https://graph.instagram.com` | |
-| comment | `Redis:Configuration` | — | yes (contains password) |
 | comment | `Kafka:EnrichedTopic` / `Kafka:DlqTopic` / `Kafka:GroupId` | `comments.enriched` / `comments.dlq` / `comment-service` | |
 | comment | `Moderation:ReviewThreshold` | `0.40` | |
 | ingestion | `Meta:AppSecret` / `Meta:VerifyToken` | — | yes |
 | ingestion | `Grpc:CreatorServiceUrl` | `http://creator-service:8081` | |
 | ingestion | `Kafka:RawTopic` | `comments.raw` | |
+| ingestion | `Webhook:MaxBodyBytes`, `Webhook:RateLimitPerMinute` | 262144, per appsettings | |
+| ingestion | `Grpc:CreatorDeadlineSeconds`, `Grpc:CreatorMaxAttempts`, `Grpc:CreatorRetryBaseDelayMs` | 3, per appsettings | |
+| ingestion | `Kafka:MessageTimeoutMs`, `Outbox:BatchSize`, `Outbox:PollIntervalMs`, `Outbox:BaseBackoffMs`, `Outbox:MaxBackoffMs`, `Outbox:AlertAfterAttempts` | per appsettings | |
 | spam | `Redis:Configuration` | — | yes |
-| spam | `SpamScoring:SpamThreshold`, `SpamScoring:Caps:<Signal>` | see §8 | |
+| spam | `SpamScoring:SpamThreshold`, `SpamScoring:Caps:<Signal>`, `SpamScoring:SignalTriggerThreshold`, `SpamScoring:SignalTimeoutMs` | see §8 | |
 | producer | `Producer:CsvPath` | `Data/demo_comments.csv` | |
+| producer | `Producer:RebaseTimestamps` | `false` (compose demo: `true`): shifts all CSV timestamps so the newest equals now, preserving spacing. Analytics windows filter on comment `created_at`. | |
 | flink (env) | existing names + `KAFKA_DLQ_TOPIC=comments.dlq`, `FLINK_CHECKPOINT_DIR=file:///flink-checkpoints` | | |
 | python | `GRPC_PORT`, `LLM_ENABLED`, `GEMINI_API_KEY` | | key is secret |
 | root `.env` | `POSTGRES_DB`, `POSTGRES_USER`, `POSTGRES_PASSWORD`, `REDIS_PASSWORD`, `META_APP_SECRET`, `META_VERIFY_TOKEN`, `GEMINI_API_KEY`, `LLM_ENABLED` | | yes |

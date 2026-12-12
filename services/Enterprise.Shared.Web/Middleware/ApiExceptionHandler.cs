@@ -19,6 +19,7 @@ public sealed class ApiExceptionHandler(ILogger<ApiExceptionHandler> logger) : I
             RequestValidationException v => (400, v.Message, v.Errors),
             ResourceNotFoundException nf => (404, nf.Message, null),
             ResourceConflictException c => (409, c.Message, null),
+            UnauthorizedAccessException => (401, "Authentication required.", null),
             BadHttpRequestException b => (b.StatusCode, "Bad request.", null),
             OperationCanceledException when http.RequestAborted.IsCancellationRequested => (499, "Request cancelled.", null),
             _ => (500, "An unexpected error occurred.", (IDictionary<string, string[]>?)null),

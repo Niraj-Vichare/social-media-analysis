@@ -8,16 +8,16 @@ public sealed record DlqMessageV1 : IValidatableContract
     public static readonly string[] Stages = ["parse", "validate", "enrich", "persist"];
     public const int MaxErrorMessageLength = 500;
 
-    [JsonPropertyName("schema_version")] public int SchemaVersion { get; init; } = 1;
-    [JsonPropertyName("failed_at")] public DateTimeOffset FailedAt { get; init; }
-    [JsonPropertyName("stage")] public string Stage { get; init; } = string.Empty;
-    [JsonPropertyName("error_type")] public string ErrorType { get; init; } = string.Empty;
-    [JsonPropertyName("error_message")] public string ErrorMessage { get; init; } = string.Empty;
-    [JsonPropertyName("source_topic")] public string SourceTopic { get; init; } = string.Empty;
-    [JsonPropertyName("source_partition")] public int? SourcePartition { get; init; }
-    [JsonPropertyName("source_offset")] public long? SourceOffset { get; init; }
-    [JsonPropertyName("attempts")] public int Attempts { get; init; } = 1;
-    [JsonPropertyName("payload")] public string Payload { get; init; } = string.Empty;
+    [JsonPropertyName("schema_version"), JsonRequired] public int SchemaVersion { get; init; } = 1;
+    [JsonPropertyName("failed_at"), JsonRequired] public DateTimeOffset FailedAt { get; init; }
+    [JsonPropertyName("stage"), JsonRequired] public string Stage { get; init; } = string.Empty;
+    [JsonPropertyName("error_type"), JsonRequired] public string ErrorType { get; init; } = string.Empty;
+    [JsonPropertyName("error_message"), JsonRequired] public string ErrorMessage { get; init; } = string.Empty;
+    [JsonPropertyName("source_topic"), JsonRequired] public string SourceTopic { get; init; } = string.Empty;
+    [JsonPropertyName("source_partition"), JsonRequired] public int? SourcePartition { get; init; }
+    [JsonPropertyName("source_offset"), JsonRequired] public long? SourceOffset { get; init; }
+    [JsonPropertyName("attempts"), JsonRequired] public int Attempts { get; init; } = 1;
+    [JsonPropertyName("payload"), JsonRequired] public string Payload { get; init; } = string.Empty;
 
     /// <summary>Builds a DLQ record; truncates the error message and never includes the payload in it.</summary>
     public static DlqMessageV1 Create(string stage, Exception error, string sourceTopic, int? partition, long? offset, int attempts, string payload)

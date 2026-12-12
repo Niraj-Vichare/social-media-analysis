@@ -7,13 +7,19 @@ namespace Enterprise.Shared.Contracts;
 /// <summary>Serializer settings and validation helpers shared by every producer/consumer of the Kafka contracts.</summary>
 public static partial class ContractJson
 {
-    /// <summary>Exact snake_case names via attributes; numbers are never read from strings (ids are strings by contract).</summary>
+    /// <summary>
+    /// Exact snake_case names via attributes; numbers are never read from strings (ids are strings by contract).
+    /// Every schema field is [JsonRequired]: a missing is_spam/spam_score must never silently default to "not spam" (D5 safety).
+    /// </summary>
     public static readonly JsonSerializerOptions Options = new()
     {
         PropertyNameCaseInsensitive = false,
         NumberHandling = JsonNumberHandling.Strict,
         DefaultIgnoreCondition = JsonIgnoreCondition.Never,
+        // Schemas declare additionalProperties:false; unknown fields mean a producer/consumer contract mismatch.
+        UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow,
         WriteIndented = false,
+        Converters = { new UtcDateTimeOffsetConverter() },
     };
 
     [GeneratedRegex("^[0-9A-Za-z_-]{1,64}$")]

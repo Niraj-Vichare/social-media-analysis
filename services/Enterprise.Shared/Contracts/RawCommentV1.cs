@@ -8,18 +8,18 @@ public record RawCommentV1 : IValidatableContract
     public const int CurrentSchemaVersion = 1;
     public static readonly string[] Sources = ["webhook", "csv"];
 
-    [JsonPropertyName("schema_version")] public int SchemaVersion { get; init; } = CurrentSchemaVersion;
-    [JsonPropertyName("event_id")] public Guid EventId { get; init; }
-    [JsonPropertyName("source")] public string Source { get; init; } = string.Empty;
-    [JsonPropertyName("comment_id")] public string CommentId { get; init; } = string.Empty;
-    [JsonPropertyName("post_id")] public string PostId { get; init; } = string.Empty;
-    [JsonPropertyName("creator_id")] public int CreatorId { get; init; }
-    [JsonPropertyName("user_id")] public string UserId { get; init; } = string.Empty;
-    [JsonPropertyName("username")] public string Username { get; init; } = string.Empty;
-    [JsonPropertyName("text")] public string Text { get; init; } = string.Empty;
-    [JsonPropertyName("parent_comment_id")] public string? ParentCommentId { get; init; }
-    [JsonPropertyName("created_at")] public DateTimeOffset CreatedAt { get; init; }
-    [JsonPropertyName("ingested_at")] public DateTimeOffset IngestedAt { get; init; }
+    [JsonPropertyName("schema_version"), JsonRequired] public int SchemaVersion { get; init; } = CurrentSchemaVersion;
+    [JsonPropertyName("event_id"), JsonRequired] public Guid EventId { get; init; }
+    [JsonPropertyName("source"), JsonRequired] public string Source { get; init; } = string.Empty;
+    [JsonPropertyName("comment_id"), JsonRequired] public string CommentId { get; init; } = string.Empty;
+    [JsonPropertyName("post_id"), JsonRequired] public string PostId { get; init; } = string.Empty;
+    [JsonPropertyName("creator_id"), JsonRequired] public int CreatorId { get; init; }
+    [JsonPropertyName("user_id"), JsonRequired] public string UserId { get; init; } = string.Empty;
+    [JsonPropertyName("username"), JsonRequired] public string Username { get; init; } = string.Empty;
+    [JsonPropertyName("text"), JsonRequired] public string Text { get; init; } = string.Empty;
+    [JsonPropertyName("parent_comment_id"), JsonRequired] public string? ParentCommentId { get; init; }
+    [JsonPropertyName("created_at"), JsonRequired] public DateTimeOffset CreatedAt { get; init; }
+    [JsonPropertyName("ingested_at"), JsonRequired] public DateTimeOffset IngestedAt { get; init; }
 
     public virtual IReadOnlyList<string> Validate()
     {
