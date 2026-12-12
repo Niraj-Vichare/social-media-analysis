@@ -36,6 +36,8 @@ No service may read or write another service's schema. Cross-service references 
   - Rotation on every refresh. **Reuse of a rotated token revokes the whole family** (`family_id`) and returns 401.
   - Concurrent-refresh grace: a token rotated less than 10 s ago may be presented again once. It returns the same successor and does not count as reuse.
 - **CSRF:** refresh, logout and logout-all require header `X-Requested-With: sma-web`, plus the SameSite=Strict cookie. Access tokens travel in `Authorization: Bearer` (never in a cookie), so other APIs are not CSRF-exposed.
+- **Revocation:** creator-service checks that the `sid` session is still active on every bearer request (logout takes effect immediately there). Other services accept an access token until it expires (≤15 min). This is an accepted trade-off (TD-AUTH-03).
+- **gRPC `ConnectCreator`:** attaches Instagram to an existing account found by email (accounts are created only via register). An unknown email returns NOT_FOUND.
 - **Frontend token storage:** access token in memory only. On page load, call `/api/auth/refresh` to restore the session. Nothing auth-related goes in localStorage.
 - **Login protection:** rate limiting is per IP (10/min on `/api/auth/login`, `/api/auth/register`, `/api/auth/refresh`). An account locks for 15 min after 5 consecutive failures. All login failures return the same generic message.
 - **Tenant isolation:** `creator_id` comes **only** from the validated `sub` claim. No endpoint accepts `creatorId` from the query, body or headers. A resource belonging to another creator returns **404** (not 403), to avoid existence leaks.
@@ -176,7 +178,10 @@ Password recovery and email delivery are **not implemented**. The UI must not sh
 | creator | `Jwt:PrivateKeyPath` | `/keys/jwt-signing.pem` | file is secret |
 | creator | `DataProtection:KeysPath` | `/keys/dataprotection` | dir is secret |
 | creator | `Kestrel:Endpoints:Rest:Url` / `:Grpc:Url` | `http://+:8080` (Http1) / `http://+:8081` (Http2) | |
-| creator | `InstagramApi:BaseUrl` | `https://graph.instagram.com` | |
+| creator | `InstagramApi:BaseUrl`, `InstagramApi:TimeoutSeconds` | `https://graph.instagram.com`, per appsettings | |
+| creator | `RateLimiting:AuthPermitsPerMinute` | `10` | |
+| creator | `ReverseProxy:KnownNetworks` (array, CIDR) | compose: gateway `172.28.0.10/32` | |
+| creator | `TokenRefresh:*` | per appsettings | |
 | comment | `Kafka:EnrichedTopic` / `Kafka:DlqTopic` / `Kafka:GroupId` | `comments.enriched` / `comments.dlq` / `comment-service` | |
 | comment | `Moderation:ReviewThreshold` | `0.40` | |
 | ingestion | `Meta:AppSecret` / `Meta:VerifyToken` | — | yes |

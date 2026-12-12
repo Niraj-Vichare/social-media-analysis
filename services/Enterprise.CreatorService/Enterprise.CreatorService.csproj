@@ -4,19 +4,29 @@
 		<TargetFramework>net8.0</TargetFramework>
 		<Nullable>enable</Nullable>
 		<ImplicitUsings>enable</ImplicitUsings>
+		<RootNamespace>Enterprise.CreatorService</RootNamespace>
 	</PropertyGroup>
 
 	<ItemGroup>
 		<PackageReference Include="Dapper" Version="2.1.35" />
+		<!-- Grpc.AspNetCore already brings Grpc.Tools for code generation. -->
 		<PackageReference Include="Grpc.AspNetCore" Version="2.80.0" />
-		<PackageReference Include="Grpc.Tools" Version="2.80.0"/>
+		<!-- PasswordHasher<T> (PBKDF2, Identity v3 format). -->
+		<PackageReference Include="Microsoft.Extensions.Identity.Core" Version="8.0.11" />
 		<PackageReference Include="Npgsql" Version="10.0.2" />
-		<PackageReference Include="Swashbuckle.AspNetCore" Version="6.4.0" />
+	</ItemGroup>
+
+	<ItemGroup>
+		<ProjectReference Include="..\Enterprise.Shared.Web\Enterprise.Shared.Web.csproj" />
 	</ItemGroup>
 
 	<ItemGroup>
 		<Protobuf Include="..\..\protos\creator\validation\v1\creator_validator.proto" GrpcServices="Server" />
+		<EmbeddedResource Include="Security\common-passwords.txt" LogicalName="Enterprise.CreatorService.common-passwords.txt" />
 	</ItemGroup>
-	
+
+	<ItemGroup>
+		<InternalsVisibleTo Include="Enterprise.CreatorService.Tests" />
+	</ItemGroup>
 
 </Project>

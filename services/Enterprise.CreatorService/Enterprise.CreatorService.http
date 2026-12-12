@@ -1,6 +1,0 @@
-@Enterprise.CreatorService_HostAddress = http://localhost:5115
-
-GET {{Enterprise.CreatorService_HostAddress}}/weatherforecast/
-Accept: application/json
-
-###

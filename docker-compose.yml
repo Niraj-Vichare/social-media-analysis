@@ -242,6 +242,8 @@ services:
       <<: *dotnet-env
       ConnectionStrings__Default: *pg-connection
       Jwt__PrivateKeyPath: /keys/jwt-signing.pem
+      # Trust X-Forwarded-* only from the gateway's fixed address (per-IP rate limits, Secure-cookie scheme).
+      ReverseProxy__KnownNetworks__0: 172.28.0.10/32
       DataProtection__KeysPath: /keys/dataprotection
     volumes:
       # JWT signing key + Data Protection keys (generated on first start in Demo). Mounted ONLY here.
@@ -488,6 +490,9 @@ services:
         condition: service_healthy
     ports:
       - "3000:8080"
+    networks:
+      default:
+        ipv4_address: 172.28.0.10   # trusted proxy address (creator-service ReverseProxy__KnownNetworks)
     healthcheck:
       test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/healthz"]
       interval: 10s
@@ -502,3 +507,9 @@ volumes:
   redis-data:
   creator-keys:        # secret material (JWT signing key, Data Protection keys)
   flink-checkpoints:
+
+networks:
+  default:
+    ipam:
+      config:
+        - subnet: 172.28.0.0/16   # fixed so the gateway can have a static, trusted address
