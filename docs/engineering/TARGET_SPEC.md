@@ -192,3 +192,14 @@ Password recovery and email delivery are **not implemented**. The UI must not sh
 
 ## 11. Synthetic CSV format (demo producer)
 `CommentId,PostId,CreatorId,UserId,Username,Text,ParentId,Timestamp,ExpectedLabel`. Ids are quoted strings. `Timestamp` is ISO-8601 UTC. `ExpectedLabel` ∈ `spam|ham` (ground truth for calibration and tests; the producer ignores it). Demo creators use fixed ids `1001`, `1002`, `1003`, created by the seed script.
+
+## 12. Migration numbering & dockerfiles (parallel workstreams)
+- Migration number ranges, so parallel work can't collide: lead `V001–V009`, creator-service `V010–V019`, comment-service `V020–V029`, ingestion-service `V030–V039`. Forward-only. Applied in lexical order by DbUp.
+- `creators.accounts.creator_id` identity starts at **1001**. The demo seed registers the 3 demo creators through the API on a fresh DB and asserts they received 1001, 1002 and 1003.
+- Every service owns `services/<svc>/Dockerfile`, built with **context = repo root**. Requirements:
+  - multi-stage build;
+  - explicit `COPY` of only the needed folders (never `COPY . .`);
+  - non-root `USER`;
+  - no secrets or `.env` copied;
+  - `EXPOSE` the spec port.
+- .NET services expose `/health/live` and `/health/ready`. Python gRPC services implement `grpc.health.v1` and include `grpc_health_probe` (or an equivalent Python probe script) for compose healthchecks.
