@@ -1,0 +1,20 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://social-media-analysis/contracts/kafka/comments.dlq.v1.schema.json",
+  "title": "comments.dlq v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "failed_at", "stage", "error_type", "error_message", "source_topic", "source_partition", "source_offset", "attempts", "payload"],
+  "properties": {
+    "schema_version": { "const": 1 },
+    "failed_at": { "type": "string", "format": "date-time" },
+    "stage": { "enum": ["parse", "validate", "enrich", "persist"] },
+    "error_type": { "type": "string", "maxLength": 200 },
+    "error_message": { "type": "string", "maxLength": 500 },
+    "source_topic": { "enum": ["comments.raw", "comments.enriched"] },
+    "source_partition": { "type": ["integer", "null"] },
+    "source_offset": { "type": ["integer", "null"] },
+    "attempts": { "type": "integer", "minimum": 1 },
+    "payload": { "type": "string" }
+  }
+}

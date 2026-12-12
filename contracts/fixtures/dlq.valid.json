@@ -1,0 +1,1 @@
+{"schema_version":1,"failed_at":"2026-12-12T10:00:02Z","stage":"parse","error_type":"CommentParseError","error_message":"Invalid JSON payload","source_topic":"comments.raw","source_partition":2,"source_offset":42,"attempts":1,"payload":"{not json"}

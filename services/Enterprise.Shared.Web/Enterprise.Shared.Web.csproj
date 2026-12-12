@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+	<PropertyGroup>
+		<TargetFramework>net8.0</TargetFramework>
+		<ImplicitUsings>enable</ImplicitUsings>
+		<Nullable>enable</Nullable>
+		<RootNamespace>Enterprise.Shared.Web</RootNamespace>
+	</PropertyGroup>
+
+	<!-- Cross-cutting HTTP concerns: API envelope, JWT validation, tenant accessor, correlation ids, security headers, safe errors. -->
+	<ItemGroup>
+		<FrameworkReference Include="Microsoft.AspNetCore.App" />
+		<PackageReference Include="Microsoft.AspNetCore.Authentication.JwtBearer" Version="8.0.11" />
+	</ItemGroup>
+
+</Project>
