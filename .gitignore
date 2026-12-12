@@ -87,13 +87,37 @@ docker-compose.override.yml
 *.temp
 
 # =========================
-# ASP.NET Config
+# ASP.NET Config (X-20)
+# appsettings.json / appsettings.{Environment}.json ARE tracked and hold
+# non-secret defaults only. Secrets come from env vars (TARGET_SPEC §7).
+# Local overrides that may contain secrets stay untracked:
 # =========================
-appsettings.json
-appsettings.*.json
+appsettings.Local.json
+appsettings.*.Local.json
+appsettings.Development.Local.json
+secrets.json
 
-# Keep template/sample configs
-!appsettings.Development.json
-!appsettings.Example.json
+# =========================
+# Secrets / keys / demo credentials
+# =========================
+keys/
+*.pem
+*.key
+*.pfx
+.demo-credentials*
+
+# =========================
+# Test output
+# =========================
+test-results/
+TestResults/
+coverage/
+*.trx
+
+# =========================
+# Agent tooling (local only)
+# =========================
+.claude/settings.local.json
+
 # Local archives
 *.zip

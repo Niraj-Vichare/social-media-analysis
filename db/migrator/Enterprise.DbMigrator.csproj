@@ -1,0 +1,25 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+	<!-- One-shot console that applies db/migrations/V###__*.sql with DbUp (ADR-0003, TARGET_SPEC §5). -->
+	<PropertyGroup>
+		<OutputType>Exe</OutputType>
+		<TargetFramework>net8.0</TargetFramework>
+		<ImplicitUsings>enable</ImplicitUsings>
+		<Nullable>enable</Nullable>
+		<RootNamespace>Enterprise.DbMigrator</RootNamespace>
+		<AssemblyName>Enterprise.DbMigrator</AssemblyName>
+		<TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+		<InvariantGlobalization>true</InvariantGlobalization>
+	</PropertyGroup>
+
+	<ItemGroup>
+		<PackageReference Include="dbup-postgresql" Version="7.0.1" />
+	</ItemGroup>
+
+	<!-- Local runs (`dotnet run`) pick the scripts up from the build output. The Docker image
+	     copies db/migrations separately, so the build stage never needs them. -->
+	<ItemGroup>
+		<None Include="../migrations/*.sql" Link="migrations/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="Never" />
+	</ItemGroup>
+
+</Project>

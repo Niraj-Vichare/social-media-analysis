@@ -1,0 +1,4 @@
+# Tooling for CI-only checks (scripts/validate_contracts.py, dependency audit). Pinned; Dependabot bumps them.
+jsonschema==4.26.0
+rfc3339-validator==0.1.4
+pip-audit==2.10.1

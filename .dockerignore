@@ -1,0 +1,66 @@
+# Root build context for every image (context = repo root, see TARGET_SPEC §12).
+# Goal (X-06 / INF-01): no secrets, VCS data, dependencies or build output in any build context.
+# Dockerfiles must still COPY only the folders they need; this file is the safety net.
+
+# ── Secrets ──────────────────────────────────────────────
+.env
+.env.*
+**/.env
+**/.env.*
+*.pem
+*.key
+*.pfx
+keys/
+**/keys/
+.demo-credentials*
+**/appsettings.*.Local.json
+**/appsettings.Local.json
+**/secrets.json
+
+# ── VCS / tooling / editor ───────────────────────────────
+.git
+.gitignore
+.gitattributes
+.github
+.vscode
+.vs
+**/.vs
+.idea
+.claude
+**/*.user
+**/*.suo
+
+# ── Docs and reports (never needed at runtime) ───────────
+audit-reports
+docs
+**/*.md
+
+# ── Tests (the CI runs them outside Docker) ──────────────
+tests
+test-results
+coverage
+**/TestResults
+
+# ── Dependencies and build output ────────────────────────
+**/node_modules
+**/dist
+**/dist-ssr
+**/bin
+**/obj
+**/__pycache__
+**/*.py[cod]
+**/.venv
+**/venv
+**/.pytest_cache
+**/.mypy_cache
+**/.ruff_cache
+
+# ── Archives and local data ──────────────────────────────
+*.zip
+**/*.zip
+*.log
+**/*.log
+
+# ── Compose / scripts (not image inputs) ─────────────────
+docker-compose*.yml
+scripts

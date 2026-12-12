@@ -1,16 +1,104 @@
+# social_media_analysis — local / demo stack (TARGET_SPEC §1, §6, §7, §10; ADR-0003, ADR-0004).
+#
+#   python scripts/generate_dev_secrets.py   # creates .env with random secrets (never overwrites)
+#   docker compose up -d --build             # full pipeline + gateway on http://localhost:3000
+#   python scripts/demo_seed.py              # demo creators 1001-1003
+#   docker compose --profile demo up fake-meta-producer   # replay the synthetic CSV once
+#   docker compose --profile tools up -d kafka-ui         # Kafka UI on http://127.0.0.1:8080
+#
+# Exposure policy: only the gateway (3000) and the webhook (5300) are published on all interfaces.
+# Dev UIs and infra are bound to 127.0.0.1. gRPC and internal REST ports are not published.
+# Required secrets use ${VAR:?...}: compose refuses to start without them (no fallback passwords).
+
+name: social-media-analysis
+
+# ─────────────────────────── shared fragments ───────────────────────────
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+# Baseline for every container.
+x-base: &base
+  logging: *logging
+  security_opt:
+    - no-new-privileges:true
+  restart: unless-stopped
+
+# Our own application images: non-root, no capabilities, read-only root filesystem.
+# /tmp is the only writable path unless a service mounts a named volume.
+x-app: &app
+  <<: *base
+  cap_drop: [ALL]
+  read_only: true
+  tmpfs:
+    - /tmp:size=64m
+
+x-pg-connection: &pg-connection "Host=postgres;Port=5432;Database=${POSTGRES_DB:-social_media};Username=${POSTGRES_USER:-sma};Password=${POSTGRES_PASSWORD:?set it in .env - run python scripts/generate_dev_secrets.py}"
+x-redis-configuration: &redis-configuration "redis:6379,password=${REDIS_PASSWORD:?set it in .env - run python scripts/generate_dev_secrets.py},abortConnect=false"
+
+# Settings shared by every ASP.NET Core service (TARGET_SPEC §10).
+x-dotnet-env: &dotnet-env
+  ASPNETCORE_ENVIRONMENT: Demo
+  Logging__Console__FormatterName: json
+  Kafka__BootstrapServers: kafka:29092
+  Auth__Issuer: social-media-analysis
+  Auth__Audience: sma-api
+  # Plain-http inside the compose network; allowed only for Development/Demo (TARGET_SPEC §2).
+  Auth__RequireHttpsMetadata: "false"
+
+# HTTP readiness probe for the .NET REST services. The aspnet:8.0 (Debian) image has bash but no
+# curl/wget, so the probe speaks HTTP/1.0 over bash's /dev/tcp and requires a "200" status line.
+x-dotnet-ready-check: &dotnet-ready-check
+  test:
+    - CMD
+    - bash
+    - -c
+    - >-
+      exec 3<>/dev/tcp/127.0.0.1/8080
+      && printf 'GET /health/ready HTTP/1.0\r\nHost: localhost\r\n\r\n' >&3
+      && head -n 1 <&3 | grep -q ' 200 '
+  interval: 10s
+  timeout: 5s
+  retries: 6
+  start_period: 30s
+
+# Environment for the PyFlink job: read by the submit client (builds the job graph) and by the
+# Python UDF workers on the TaskManager. Names are the job's existing ones plus TARGET_SPEC §10.
+x-flink-job-env: &flink-job-env
+  KAFKA_BOOTSTRAP_SERVERS: kafka:29092
+  KAFKA_RAW_COMMENTS_TOPIC: comments.raw
+  KAFKA_ENRICHED_COMMENTS_TOPIC: comments.enriched
+  KAFKA_DLQ_TOPIC: comments.dlq
+  KAFKA_CONSUMER_GROUP_ID: enterprise-flink-processor
+  FLINK_PARALLELISM: "2"
+  FLINK_CHECKPOINT_DIR: file:///flink-checkpoints
+  SPAM_SERVICE_HOST: spam-detection
+  SPAM_SERVICE_PORT: "50052"
+  LANGUAGE_SERVICE_HOST: language-detection
+  LANGUAGE_SERVICE_PORT: "50051"
+  CONTENT_CLASSIFIER_HOST: content-classifier
+  CONTENT_CLASSIFIER_PORT: "50053"
+
+x-flink-properties: &flink-properties
+  FLINK_PROPERTIES: |
+    jobmanager.rpc.address: flink-jobmanager
+    rest.address: 0.0.0.0
+    taskmanager.numberOfTaskSlots: 2
+    state.checkpoints.dir: file:///flink-checkpoints
+    state.savepoints.dir: file:///flink-checkpoints/savepoints
+
 services:
 
-  # ───────────────────────────────────────────
-  # Zookeeper
-  # ───────────────────────────────────────────
+  # ═══════════════════════════ infrastructure ═══════════════════════════
+
   zookeeper:
+    <<: *base
     image: confluentinc/cp-zookeeper:7.6.0
-    container_name: zookeeper
     environment:
       ZOOKEEPER_CLIENT_PORT: 2181
       ZOOKEEPER_TICK_TIME: 2000
-    ports:
-      - "2181:2181"
     volumes:
       - zookeeper-data:/var/lib/zookeeper/data
       - zookeeper-logs:/var/lib/zookeeper/log
@@ -19,22 +107,16 @@ services:
       interval: 10s
       timeout: 5s
       retries: 5
-    restart: unless-stopped
 
-  # ───────────────────────────────────────────
-  # Kafka
-  # Internal  (container → container): kafka:29092
-  # External  (host):                  localhost:9092
-  # ───────────────────────────────────────────
+  # Internal listener kafka:29092 (containers); host listener 127.0.0.1:9092 (local tools only).
   kafka:
+    <<: *base
     image: confluentinc/cp-kafka:7.6.0
-    container_name: kafka
     depends_on:
       zookeeper:
         condition: service_healthy
     ports:
-      - "9092:9092"
-      - "29092:29092"
+      - "127.0.0.1:9092:9092"
     environment:
       KAFKA_BROKER_ID: 1
       KAFKA_ZOOKEEPER_CONNECT: zookeeper:2181
@@ -45,6 +127,7 @@ services:
       KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
       KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
       KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      # Topics are created explicitly by kafka-init with the partition counts from TARGET_SPEC §4.
       KAFKA_AUTO_CREATE_TOPICS_ENABLE: "false"
       KAFKA_LOG_RETENTION_HOURS: 168
     volumes:
@@ -54,268 +137,362 @@ services:
       interval: 15s
       timeout: 10s
       retries: 10
-    restart: unless-stopped
+      start_period: 20s
 
-  # ───────────────────────────────────────────
-  # Topic initializer — runs once then exits
-  # ───────────────────────────────────────────
+  # One-shot: creates the three topics (idempotent), then exits 0.
   kafka-init:
+    <<: *base
     image: confluentinc/cp-kafka:7.6.0
-    container_name: kafka-init
     depends_on:
       kafka:
         condition: service_healthy
     entrypoint: ["/bin/bash", "-c"]
-    command: >
-      kafka-topics --create --if-not-exists
-      --bootstrap-server kafka:29092
-      --topic comments.raw
-      --partitions 3
-      --replication-factor 1 &&
-      kafka-topics --create --if-not-exists
-      --bootstrap-server kafka:29092
-      --topic comments.enriched
-      --partitions 3
-      --replication-factor 1 &&
-      kafka-topics --create --if-not-exists
-      --bootstrap-server kafka:29092
-      --topic comments.dlq
-      --partitions 1
-      --replication-factor 1 &&
-      echo 'Topics created:' &&
-      kafka-topics --list --bootstrap-server kafka:29092
+    command:
+      - |
+        set -euo pipefail
+        create() { kafka-topics --bootstrap-server kafka:29092 --create --if-not-exists --topic "$$1" --partitions "$$2" --replication-factor 1; }
+        create comments.raw 3
+        create comments.enriched 3
+        create comments.dlq 1
+        kafka-topics --bootstrap-server kafka:29092 --list
     restart: "no"
 
-  # ───────────────────────────────────────────
-  # Kafka UI — http://localhost:8080
-  # ───────────────────────────────────────────
   kafka-ui:
-    image: provectuslabs/kafka-ui:latest
-    container_name: kafka-ui
+    <<: *base
+    image: provectuslabs/kafka-ui:v0.7.2
+    profiles: ["tools"]
     depends_on:
       kafka:
         condition: service_healthy
     ports:
-      - "8080:8080"
+      - "127.0.0.1:8080:8080"   # no auth in kafka-ui: never publish on 0.0.0.0
     environment:
       KAFKA_CLUSTERS_0_NAME: local
       KAFKA_CLUSTERS_0_BOOTSTRAPSERVERS: kafka:29092
-    restart: unless-stopped
+      DYNAMIC_CONFIG_ENABLED: "false"
 
-  # ───────────────────────────────────────────
-  # PostgreSQL
-  # ───────────────────────────────────────────
   postgres:
-    image: postgres:16-alpine
-    container_name: postgres
+    <<: *base
+    image: postgres:16.16-alpine
     environment:
       POSTGRES_DB: ${POSTGRES_DB:-social_media}
-      POSTGRES_USER: ${POSTGRES_USER:-root}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-social@media}
+      POSTGRES_USER: ${POSTGRES_USER:-sma}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set it in .env - run python scripts/generate_dev_secrets.py}
     ports:
-      - "5432:5432"
+      - "127.0.0.1:5432:5432"
     volumes:
       - postgres-data:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-root} -d ${POSTGRES_DB:-social_media}"]
-      interval: 10s
+      # $$ = evaluated inside the container from its own environment.
+      test: ["CMD-SHELL", "pg_isready -U \"$$POSTGRES_USER\" -d \"$$POSTGRES_DB\""]
+      interval: 5s
       timeout: 5s
-      retries: 5
-    restart: unless-stopped
+      retries: 10
 
-  # ───────────────────────────────────────────
-  # Redis
-  # ───────────────────────────────────────────
   redis:
-    image: redis:7-alpine
-    container_name: redis
-    command: redis-server --appendonly yes
+    <<: *base
+    image: redis:7.4-alpine
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?set it in .env - run python scripts/generate_dev_secrets.py}
+    # The password goes into a 0600 config file instead of --requirepass, so it never shows up
+    # in the process list. docker-entrypoint.sh then drops to the redis user as usual.
+    command:
+      - sh
+      - -c
+      - |
+        umask 077
+        printf 'requirepass %s\n' "$$REDIS_PASSWORD" > /tmp/redis.conf
+        chown redis:redis /tmp/redis.conf
+        exec docker-entrypoint.sh redis-server /tmp/redis.conf --appendonly yes
     ports:
-      - "6379:6379"
+      - "127.0.0.1:6379:6379"
     volumes:
       - redis-data:/data
     healthcheck:
-      test: ["CMD", "redis-cli", "ping"]
+      # REDISCLI_AUTH keeps the password out of redis-cli's argv.
+      test: ["CMD-SHELL", "REDISCLI_AUTH=\"$$REDIS_PASSWORD\" redis-cli ping | grep -q PONG"]
       interval: 10s
       timeout: 5s
       retries: 5
-    restart: unless-stopped
 
-  # ───────────────────────────────────────────
-  # SpamFilterDetection — .NET gRPC service
-  # Port 50052
-  # ───────────────────────────────────────────
+  # One-shot: applies db/migrations, exits 0. App services wait for service_completed_successfully.
+  db-migrator:
+    <<: *app
+    build:
+      context: .
+      dockerfile: db/migrator/Dockerfile
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      ConnectionStrings__Default: *pg-connection
+    restart: "no"
+
+  # ═══════════════════════════ .NET services ═══════════════════════════
+
+  creator-service:
+    <<: *app
+    build:
+      context: .
+      dockerfile: services/Enterprise.CreatorService/Dockerfile
+    depends_on:
+      db-migrator:
+        condition: service_completed_successfully
+    environment:
+      <<: *dotnet-env
+      ConnectionStrings__Default: *pg-connection
+      Jwt__PrivateKeyPath: /keys/jwt-signing.pem
+      DataProtection__KeysPath: /keys/dataprotection
+    volumes:
+      # JWT signing key + Data Protection keys (generated on first start in Demo). Mounted ONLY here.
+      - creator-keys:/keys
+    healthcheck: *dotnet-ready-check
+
+  comment-service:
+    <<: *app
+    build:
+      context: .
+      dockerfile: services/Enterprise.CommentService/Dockerfile
+    depends_on:
+      db-migrator:
+        condition: service_completed_successfully
+      kafka-init:
+        condition: service_completed_successfully
+      creator-service:
+        condition: service_healthy
+    environment:
+      <<: *dotnet-env
+      ConnectionStrings__Default: *pg-connection
+      Auth__Authority: http://creator-service:8080
+      Kafka__EnrichedTopic: comments.enriched
+      Kafka__DlqTopic: comments.dlq
+      Kafka__GroupId: comment-service
+    healthcheck: *dotnet-ready-check
+    stop_grace_period: 30s   # consumer closes and commits on SIGTERM (TARGET_SPEC §6)
+
+  # Meta webhook receiver. The only service besides the gateway published on all interfaces.
+  ingestion-service:
+    <<: *app
+    build:
+      context: .
+      dockerfile: services/Enterprise.IngestionService/Dockerfile
+    depends_on:
+      db-migrator:
+        condition: service_completed_successfully
+      kafka-init:
+        condition: service_completed_successfully
+      creator-service:
+        condition: service_healthy
+    ports:
+      - "5300:8080"
+    environment:
+      <<: *dotnet-env
+      ConnectionStrings__Default: *pg-connection
+      Meta__AppSecret: ${META_APP_SECRET:?set it in .env - run python scripts/generate_dev_secrets.py}
+      Meta__VerifyToken: ${META_VERIFY_TOKEN:?set it in .env - run python scripts/generate_dev_secrets.py}
+      Grpc__CreatorServiceUrl: http://creator-service:8081
+      Kafka__RawTopic: comments.raw
+    healthcheck: *dotnet-ready-check
+    stop_grace_period: 30s   # outbox publisher finishes its batch
+
+  # gRPC (h2c) on 50052, internal only. The Kestrel endpoint (http://+:50052, Http2) is pinned in
+  # the service's tracked appsettings.json; the image ships grpc_health_probe.
   spam-detection:
+    <<: *app
     build:
       context: .
       dockerfile: services/Enterprise.SpamFilterDetection/Dockerfile
-    container_name: spam-detection
-    ports:
-      - "50052:50052"
-    environment:
-      RedisConnection__HostName: redis
-      RedisConnection__Port: "6379"
-      RedisConnection__UserName: ""
-      RedisConnection__Password: ""
-      ASPNETCORE_URLS: http://+:50052
     depends_on:
       redis:
         condition: service_healthy
+    environment:
+      ASPNETCORE_ENVIRONMENT: Demo
+      Logging__Console__FormatterName: json
+      Redis__Configuration: *redis-configuration
     healthcheck:
-      test: ["CMD-SHELL", "timeout 3 bash -c 'cat /dev/null > /dev/tcp/localhost/50052' 2>/dev/null && echo ok || exit 1"]
-      interval: 15s
+      test: ["CMD", "/usr/local/bin/grpc_health_probe", "-addr=127.0.0.1:50052", "-connect-timeout=2s", "-rpc-timeout=2s"]
+      interval: 10s
       timeout: 5s
-      retries: 8
-    restart: unless-stopped
+      retries: 6
+      start_period: 20s
 
-  # ───────────────────────────────────────────
-  # LanguageDetection — Python gRPC service
-  # Port 50051
-  # ───────────────────────────────────────────
+  # ═══════════════════════════ Python gRPC services ═══════════════════════════
+
   language-detection:
+    <<: *app
     build:
       context: .
       dockerfile: services/enterprise_language_detection/Dockerfile
-    container_name: language-detection
-    ports:
-      - "50051:50051"
+    environment:
+      GRPC_PORT: "50051"
+      PYTHONUNBUFFERED: "1"
+      PYTHONDONTWRITEBYTECODE: "1"
     healthcheck:
-      test: ["CMD-SHELL", "timeout 3 bash -c 'cat /dev/null > /dev/tcp/localhost/50051' 2>/dev/null && echo ok || exit 1"]
-      interval: 15s
+      # grpc.health.v1 probe shipped in the image (TARGET_SPEC §12); exit 0 only when SERVING.
+      test: ["CMD", "python", "/app/healthcheck.py"]
+      interval: 10s
       timeout: 5s
-      retries: 8
-    restart: unless-stopped
+      retries: 6
+      start_period: 20s
 
-  # ───────────────────────────────────────────
-  # ContentClassifier — Python gRPC service
-  # Port 50053
-  # NOTE: downloads ~1.6 GB BART model on first run
-  # Set LLM_ENABLED=True in .env once you have a Gemini key
-  # ───────────────────────────────────────────
   content-classifier:
+    <<: *app
+    # Not read-only: the Hugging Face libraries write lock/metadata files next to the baked-in
+    # model cache even when loading offline.
+    read_only: false
     build:
       context: .
       dockerfile: services/enterprise_content_classifier/Dockerfile
-    container_name: content-classifier
-    ports:
-      - "50053:50053"
     environment:
+      GRPC_PORT: "50053"
+      PYTHONUNBUFFERED: "1"
+      PYTHONDONTWRITEBYTECODE: "1"
       LLM_ENABLED: ${LLM_ENABLED:-False}
-      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
-    restart: unless-stopped
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}   # optional; empty disables the LLM tier
     healthcheck:
-      test: ["CMD-SHELL", "timeout 3 bash -c 'cat /dev/null > /dev/tcp/localhost/50053' 2>/dev/null && echo ok || exit 1"]
+      test: ["CMD", "python", "/app/healthcheck.py"]
       interval: 10s
       timeout: 5s
-      retries: 5
-      start_period: 30s   # much shorter now that model is pre-baked
+      retries: 6
+      start_period: 120s   # model load (~1.6 GB BART) before SERVING
+    deploy:
+      resources:
+        limits:
+          cpus: "2"
+          memory: 4g
 
-  # ───────────────────────────────────────────
-  # FakeMetaProducer — publishes CSV comments to Kafka
-  # ───────────────────────────────────────────
-  fake-meta-producer:
-    build:
-      context: .
-      dockerfile: services/Enterprise.FakeMetaProducer/Dockerfile
-    container_name: fake-meta-producer
-    depends_on:
-      kafka:
-        condition: service_healthy
-    restart: unless-stopped
+  # ═══════════════════════════ stream processing ═══════════════════════════
 
-  # ───────────────────────────────────────────
-  # Flink JobManager
-  # Web UI: http://localhost:8081
-  # ───────────────────────────────────────────
+  # Flink UI can submit/cancel jobs without auth: bound to 127.0.0.1 only.
   flink-jobmanager:
+    <<: *base
     build:
       context: .
       dockerfile: flink-job/Dockerfile
-    container_name: flink-jobmanager
     command: jobmanager
     ports:
-      - "8081:8081"
+      - "127.0.0.1:8081:8081"
     environment:
-      FLINK_PROPERTIES: |
-        jobmanager.rpc.address: flink-jobmanager
-        rest.address: 0.0.0.0
+      <<: *flink-properties
+    volumes:
+      - flink-checkpoints:/flink-checkpoints
     healthcheck:
-      test: ["CMD-SHELL", "curl -f http://localhost:8081/overview >/dev/null 2>&1"]
+      test:
+        - CMD
+        - bash
+        - -c
+        - >-
+          exec 3<>/dev/tcp/127.0.0.1/8081
+          && printf 'GET /overview HTTP/1.0\r\nHost: localhost\r\n\r\n' >&3
+          && head -n 1 <&3 | grep -q ' 200 '
       interval: 15s
       timeout: 10s
       retries: 10
-    restart: unless-stopped
+      start_period: 20s
+    deploy:
+      resources:
+        limits:
+          cpus: "1"
+          memory: 2g
 
-  # ───────────────────────────────────────────
-  # Flink TaskManager
-  # 2 task slots = 2 parallel enrichment tasks
-  # ───────────────────────────────────────────
   flink-taskmanager:
+    <<: *base
     build:
       context: .
       dockerfile: flink-job/Dockerfile
-    container_name: flink-taskmanager
     command: taskmanager
     depends_on:
       flink-jobmanager:
         condition: service_healthy
     environment:
-      FLINK_PROPERTIES: |
-        jobmanager.rpc.address: flink-jobmanager
-        taskmanager.numberOfTaskSlots: 2
-      SPAM_SERVICE_HOST: spam-detection
-      SPAM_SERVICE_PORT: "50052"
-      LANGUAGE_SERVICE_HOST: language-detection
-      LANGUAGE_SERVICE_PORT: "50051"
-      CONTENT_CLASSIFIER_HOST: content-classifier
-      CONTENT_CLASSIFIER_PORT: "50053"
-      KAFKA_BOOTSTRAP_SERVERS: kafka:29092
-      KAFKA_RAW_COMMENTS_TOPIC: comments.raw
-      KAFKA_ENRICHED_COMMENTS_TOPIC: comments.enriched
-      KAFKA_CONSUMER_GROUP_ID: enterprise-flink-processor
-      FLINK_PARALLELISM: "2"
-    restart: unless-stopped
+      <<: [*flink-properties, *flink-job-env]
+    volumes:
+      - flink-checkpoints:/flink-checkpoints
+    stop_grace_period: 60s
+    deploy:
+      resources:
+        limits:
+          cpus: "2"
+          memory: 3g   # JVM process (Flink default 1728m) + PyFlink Python workers
 
-  # ───────────────────────────────────────────
-  # Flink Job Submitter — one shot, then exits
-  # Run with:  docker compose --profile flink up flink-job-submit
-  # Wait until gRPC services are healthy before submitting.
-  # ───────────────────────────────────────────
+  # One-shot: submits the PyFlink job (detached) once every dependency is healthy, then exits.
+  # `docker compose up` re-runs one-shots, so it skips submission when a job is already RUNNING
+  # (otherwise every `up` would start a duplicate enrichment job).
   flink-job-submit:
+    <<: *base
     build:
       context: .
       dockerfile: flink-job/Dockerfile
-    container_name: flink-job-submit
     depends_on:
       flink-jobmanager:
         condition: service_healthy
       flink-taskmanager:
         condition: service_started
+      kafka-init:
+        condition: service_completed_successfully
       spam-detection:
-        condition: service_started
+        condition: service_healthy
       language-detection:
-        condition: service_started
+        condition: service_healthy
       content-classifier:
         condition: service_healthy
     environment:
-      KAFKA_BOOTSTRAP_SERVERS: kafka:29092
-      KAFKA_RAW_COMMENTS_TOPIC: comments.raw
-      KAFKA_ENRICHED_COMMENTS_TOPIC: comments.enriched
-      KAFKA_CONSUMER_GROUP_ID: enterprise-flink-processor
-      SPAM_SERVICE_HOST: spam-detection
-      SPAM_SERVICE_PORT: "50052"
-      LANGUAGE_SERVICE_HOST: language-detection
-      LANGUAGE_SERVICE_PORT: "50051"
-      CONTENT_CLASSIFIER_HOST: content-classifier
-      CONTENT_CLASSIFIER_PORT: "50053"
-      FLINK_PARALLELISM: "2"
+      <<: *flink-job-env
     command:
-      - /bin/sh
+      - bash
       - -c
-      - "cd /opt/flink-job && flink run --jobmanager flink-jobmanager:8081 --parallelism 2 --python main.py"
+      - |
+        set -euo pipefail
+        # Capture first: piping into `grep -q` under pipefail could SIGPIPE `flink list` and
+        # misread "running" as "not running".
+        running="$$(flink list -r -m flink-jobmanager:8081 2>/dev/null || true)"
+        if grep -q '(RUNNING)' <<<"$$running"; then
+          echo "A Flink job is already RUNNING; not submitting again."
+          exit 0
+        fi
+        cd /opt/flink-job
+        exec flink run -m flink-jobmanager:8081 --detached --parallelism "$${FLINK_PARALLELISM}" --python main.py
     restart: "no"
-    profiles:
-      - flink
+
+  # Demo only: replays the synthetic CSV into comments.raw once and exits (X-22: no restart loop).
+  fake-meta-producer:
+    <<: *app
+    profiles: ["demo"]
+    build:
+      context: .
+      dockerfile: services/Enterprise.FakeMetaProducer/Dockerfile
+    depends_on:
+      kafka-init:
+        condition: service_completed_successfully
+    environment:
+      DOTNET_ENVIRONMENT: Demo
+      Logging__Console__FormatterName: json
+      Kafka__BootstrapServers: kafka:29092
+      Kafka__RawTopic: comments.raw
+      Producer__CsvPath: Data/demo_comments.csv
+      Producer__RebaseTimestamps: "true"   # shift CSV timestamps to "now" so the dashboards' default window shows data
+    restart: "no"
+
+  # ═══════════════════════════ edge ═══════════════════════════
+
+  # Serves the SPA and proxies /api (ADR-0004). Non-root nginx listens on 8080 inside the container.
+  gateway:
+    <<: *app
+    build:
+      context: .
+      dockerfile: gateway/Dockerfile
+    depends_on:
+      creator-service:
+        condition: service_healthy
+      comment-service:
+        condition: service_healthy
+    ports:
+      - "3000:8080"
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/healthz"]
+      interval: 10s
+      timeout: 3s
+      retries: 3
 
 volumes:
   zookeeper-data:
@@ -323,3 +500,5 @@ volumes:
   kafka-data:
   postgres-data:
   redis-data:
+  creator-keys:        # secret material (JWT signing key, Data Protection keys)
+  flink-checkpoints:

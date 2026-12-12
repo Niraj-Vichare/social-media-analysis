@@ -1,0 +1,26 @@
+{
+  "_comment": "Demo creators registered through the public API by scripts/demo_seed.py (TARGET_SPEC §5, §11, §12). Not a migration. Order matters: on a fresh database they must receive creator ids 1001, 1002, 1003. Instagram ids/tokens are synthetic.",
+  "creators": [
+    {
+      "expectedCreatorId": 1001,
+      "email": "creator.a@demo.local",
+      "displayName": "Demo Creator A",
+      "instagramUserId": "17841400000001001",
+      "instagramUsername": "demo_creator_a"
+    },
+    {
+      "expectedCreatorId": 1002,
+      "email": "creator.b@demo.local",
+      "displayName": "Demo Creator B",
+      "instagramUserId": "17841400000001002",
+      "instagramUsername": "demo_creator_b"
+    },
+    {
+      "expectedCreatorId": 1003,
+      "email": "creator.c@demo.local",
+      "displayName": "Demo Creator C",
+      "instagramUserId": "17841400000001003",
+      "instagramUsername": "demo_creator_c"
+    }
+  ]
+}

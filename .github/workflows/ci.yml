@@ -1,0 +1,226 @@
+# CI (INF-10). Least privilege: read-only token; third-party actions pinned to commit SHAs.
+name: ci
+
+on:
+  push:
+    branches: [main, "feature/**"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  DOTNET_NOLOGO: "1"
+  DOTNET_CLI_TELEMETRY_OPTOUT: "1"
+  DOTNET_VERSION: "8.0.x"
+  PYTHON_VERSION: "3.12"
+  NODE_VERSION: "22"
+
+jobs:
+  dotnet:
+    name: .NET build + unit tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: ${{ env.DOTNET_VERSION }}
+      - name: Build every project (services, db/migrator, tests)
+        run: |
+          set -euo pipefail
+          mapfile -t projects < <(find services db tests -name '*.csproj' -not -path '*/bin/*' -not -path '*/obj/*' 2>/dev/null | sort)
+          for p in "${projects[@]}"; do
+            echo "::group::build $p"
+            dotnet build "$p" -c Release
+            echo "::endgroup::"
+          done
+      - name: Unit tests (Category!=Integration)
+        run: |
+          set -euo pipefail
+          mapfile -t tests < <(find tests -name '*.Tests.csproj' 2>/dev/null | sort)
+          if [ ${#tests[@]} -eq 0 ]; then echo "::notice::no .NET test projects yet"; exit 0; fi
+          for t in "${tests[@]}"; do
+            dotnet test "$t" -c Release --no-build --filter "Category!=Integration" \
+              --logger trx --results-directory test-results/unit
+          done
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: dotnet-unit-results
+          path: test-results/
+          if-no-files-found: ignore
+
+  dotnet-integration:
+    name: .NET integration tests (Testcontainers)
+    runs-on: ubuntu-24.04   # Docker is available on the hosted runner
+    needs: dotnet
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: ${{ env.DOTNET_VERSION }}
+      - name: Integration tests (Category=Integration)
+        run: |
+          set -euo pipefail
+          mapfile -t tests < <(find tests -name '*.Tests.csproj' 2>/dev/null | sort)
+          if [ ${#tests[@]} -eq 0 ]; then echo "::notice::no .NET test projects yet"; exit 0; fi
+          for t in "${tests[@]}"; do
+            dotnet test "$t" -c Release --filter "Category=Integration" \
+              --logger trx --results-directory test-results/integration
+          done
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: dotnet-integration-results
+          path: test-results/
+          if-no-files-found: ignore
+
+  python:
+    name: Python tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+      - name: Syntax check (services, flink job, scripts)
+        run: python -m compileall -q services/enterprise_content_classifier services/enterprise_language_detection flink-job scripts
+      - name: pytest tests/python
+        run: |
+          set -euo pipefail
+          if [ ! -d tests/python ]; then echo "::notice::tests/python does not exist yet"; exit 0; fi
+          if [ -f tests/python/requirements.txt ]; then pip install -r tests/python/requirements.txt; else pip install pytest; fi
+          python -m pytest tests/python -q
+
+  frontend:
+    name: Frontend lint + build + test
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: social-media-frontend
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: social-media-frontend/package-lock.json
+      - run: npm ci --no-audit --no-fund
+      - run: npm run lint
+      - run: npm run build
+      - run: npm run test --if-present
+
+  contracts:
+    name: Kafka contract fixtures
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+      - run: pip install -r scripts/requirements-ci.txt
+      - run: python scripts/validate_contracts.py
+
+  security:
+    name: Security scans
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0   # gitleaks scans the full history
+      - name: gitleaks (secrets in git history)
+        uses: gitleaks/gitleaks-action@e0c47f4f8be36e29cdc102c57e68cb5cbf0e8d1e # v3.0.0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITLEAKS_ENABLE_COMMENTS: "false"   # token is read-only; no PR comments
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: ${{ env.DOTNET_VERSION }}
+      - name: NuGet vulnerabilities (fail on High/Critical)
+        if: always()
+        run: |
+          set -uo pipefail
+          fail=0
+          while IFS= read -r p; do
+            dotnet restore "$p" >/dev/null || { echo "::error::restore failed: $p"; fail=1; continue; }
+            out=$(dotnet list "$p" package --vulnerable --include-transitive 2>&1)
+            echo "$out"
+            if grep -qE '\b(High|Critical)\b' <<<"$out"; then echo "::error::High/Critical NuGet vulnerability in $p"; fail=1; fi
+          done < <(find services db tests -name '*.csproj' -not -path '*/bin/*' -not -path '*/obj/*' 2>/dev/null | sort)
+          exit $fail
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        if: always()
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - name: npm audit (runtime deps, High+)
+        if: always()
+        working-directory: social-media-frontend
+        run: npm audit --omit=dev --audit-level=high
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        if: always()
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+      - name: pip-audit (pinned top-level requirements)
+        if: always()
+        run: |
+          set -uo pipefail
+          pip install -q -r scripts/requirements-ci.txt
+          fail=0
+          # --no-deps/--disable-pip: audit pins without installing torch & co. Transitives are not covered.
+          while IFS= read -r req; do
+            echo "::group::pip-audit $req"
+            pip-audit --no-deps --disable-pip --progress-spinner off -r "$req" || fail=1
+            echo "::endgroup::"
+          done < <(find services flink-job tests scripts -name 'requirement*.txt' -not -path '*/node_modules/*' 2>/dev/null | sort)
+          exit $fail
+      - name: Trivy filesystem scan (vulns + secrets, High/Critical)
+        if: always()
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          scan-type: fs
+          scan-ref: .
+          scanners: vuln,secret
+          severity: HIGH,CRITICAL
+          ignore-unfixed: true
+          exit-code: "1"
+          skip-dirs: social-media-frontend/node_modules
+      - name: Trivy config scan (Dockerfiles, compose)
+        if: always()
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          scan-type: config
+          scan-ref: .
+          severity: HIGH,CRITICAL
+          exit-code: "1"
+
+  compose:
+    name: Compose config + gateway/migrator images
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Generate a throwaway .env (random values, never printed)
+        run: python3 scripts/generate_dev_secrets.py
+      - name: docker compose config (all profiles)
+        run: |
+          docker compose config --quiet
+          docker compose --profile demo --profile tools config --quiet
+      - name: nginx -t on the gateway config
+        run: |
+          docker run --rm \
+            -v "$PWD/gateway/nginx.conf:/etc/nginx/nginx.conf:ro" \
+            -v "$PWD/gateway/snippets:/etc/nginx/snippets:ro" \
+            nginxinc/nginx-unprivileged:1.30-alpine nginx -t
+      - name: Build db-migrator and gateway images
+        run: docker compose build db-migrator gateway
