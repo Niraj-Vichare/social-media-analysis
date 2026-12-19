@@ -87,7 +87,8 @@ public sealed class CommentReadRepository(NpgsqlDataSource dataSource) : ICommen
     public async Task<CommentDetailDto?> GetCommentAsync(int creatorId, string commentId, CancellationToken ct)
     {
         var sql = $"""
-            SELECT {CommentColumns}, e.triggered_signals AS TriggeredSignals, e.signal_scores::text AS SignalScores
+            SELECT {CommentColumns}, e.triggered_signals AS TriggeredSignals, e.signal_scores::text AS SignalScores,
+                   e.moderation_note AS ModerationNote
             {CommentFrom} AND e.comment_id = @CommentId;
             """;
         await using var connection = await dataSource.OpenConnectionAsync(ct);

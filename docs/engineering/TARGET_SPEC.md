@@ -76,7 +76,7 @@ gRPC `creator.validation.v1.CreatorService` (internal, port 8081) keeps its prot
 | Method & path | Query / body | Result |
 |---|---|---|
 | GET `/api/comments` | `page, pageSize, search, isSpam, status(pending\|approved\|rejected), language, label, from, to, sort(createdAt\|spamScore), order(asc\|desc)` | paged `CommentDto` |
-| GET `/api/comments/{commentId}` | — | `CommentDto` with `signalScores`, `triggeredSignals`, `degradedServices` |
+| GET `/api/comments/{commentId}` | — | `CommentDto` with `signalScores`, `triggeredSignals`, `degradedServices`, `moderationNote` |
 | GET `/api/moderation/queue` | `page, pageSize, status` (default `pending`) | paged `ModerationItemDto` |
 | PATCH `/api/moderation/queue/{queueId}` | `{decision: "approve"\|"reject", note?: string(≤500)}` | updated item. Re-sending the same decision is idempotent (200). Changing an existing decision is allowed and recorded (`reviewed_by`, `reviewed_at`). |
 | PATCH `/api/comments/{commentId}/moderation` | `{decision: "approve"\|"reject", note?}` | decides any of the creator's comments, including spam-feed items (D5: a moderator can reverse an automatic spam flag). Updates `enriched_comments.moderation_status` and, if a queue row exists, that row too, in one transaction. Idempotent. |

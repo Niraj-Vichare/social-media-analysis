@@ -25,7 +25,7 @@ export async function getComment(commentId, { signal } = {}) {
 
 /**
  * PATCH /comments/{commentId}/moderation — approve/reject any of the creator's comments (D5: can reverse a spam flag).
- * No note is sent: the backend drops it when there is no queue row (TD-MOD-01).
+ * The endpoint also accepts a note, which this UI does not offer here.
  * @param {string} commentId
  * @param {'approve'|'reject'} decision
  */

@@ -190,6 +190,25 @@ public sealed class RepositoryIntegrationTests(PostgresFixture db)
         Assert.Equal(1L, series[2].Total);
     }
 
+    /// <summary>Regression TD-MOD-01: without a queue row the note used to be dropped silently.</summary>
+    [Fact]
+    public async Task Note_on_a_comment_without_a_queue_row_is_kept()
+    {
+        var m = TestMessages.For(_creator, Id("note"), isSpam: true, spamScore: 0.95);
+        await Writer.PersistAsync(Batch(m), CancellationToken.None);
+        Assert.Equal(0L, await db.ScalarAsync<long>("SELECT COUNT(*) FROM moderation.queue WHERE comment_id = @id", ("id", m.CommentId)));
+        async Task<string?> NoteAsync() => (await Reads.GetCommentAsync(_creator, m.CommentId, CancellationToken.None))!.ModerationNote;
+
+        Assert.Null(await NoteAsync());
+        await Moderation.DecideCommentAsync(_creator, m.CommentId, ModerationStatuses.Approved, "regular customer", CancellationToken.None);
+        Assert.Equal("regular customer", await NoteAsync());
+
+        await Moderation.DecideCommentAsync(_creator, m.CommentId, ModerationStatuses.Rejected, null, CancellationToken.None);
+        Assert.Equal("regular customer", await NoteAsync()); // an omitted note keeps the existing one
+        await Moderation.DecideCommentAsync(_creator, m.CommentId, ModerationStatuses.Rejected, "changed my mind", CancellationToken.None);
+        Assert.Equal("changed my mind", await NoteAsync());
+    }
+
     /// <summary>1-7 December chosen in India: seven days, none of them 30 November, and a 01:00 comment counts on its own day.</summary>
     [Theory]
     [InlineData("Asia/Kolkata")]

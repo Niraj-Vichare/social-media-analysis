@@ -46,7 +46,7 @@ public sealed class ModerationRepository(NpgsqlDataSource dataSource) : IModerat
 
     // Lock order is always enriched row, then queue row (both decision paths), so concurrent PATCHes cannot deadlock.
     private const string LockCommentSql = """
-        SELECT moderation_status FROM comments.enriched_comments
+        SELECT moderation_status AS Status, moderation_note AS Note FROM comments.enriched_comments
         WHERE comment_id = @CommentId AND creator_id = @CreatorId
         FOR UPDATE;
         """;
@@ -59,7 +59,7 @@ public sealed class ModerationRepository(NpgsqlDataSource dataSource) : IModerat
 
     private const string UpdateCommentSql = """
         UPDATE comments.enriched_comments
-        SET moderation_status = @Status, moderated_by = @CreatorId, moderated_at = now(), updated_at = now()
+        SET moderation_status = @Status, moderation_note = @Note, moderated_by = @CreatorId, moderated_at = now(), updated_at = now()
         WHERE comment_id = @CommentId AND creator_id = @CreatorId;
         """;
 
@@ -120,22 +120,23 @@ public sealed class ModerationRepository(NpgsqlDataSource dataSource) : IModerat
     /// <summary>
     /// Shared decision core for both PATCH endpoints, inside the caller's transaction: locks the comment (and its queue row,
     /// if any), evaluates <see cref="ModerationDecisionPolicy"/> and writes comment + queue together.
-    /// The queue row is the source of the current note; comments without a queue row have no note column, so the note is not stored.
+    /// The note is stored on both rows; an existing queue row is the source of the current status and note.
     /// Returns false when the comment is missing or owned by another creator.
     /// </summary>
     private static async Task<bool> DecideLockedAsync(NpgsqlConnection connection, NpgsqlTransaction tx, int creatorId, string commentId,
         string status, string? note, CancellationToken ct)
     {
         var key = new { CommentId = commentId, CreatorId = creatorId };
-        var commentStatus = await connection.QuerySingleOrDefaultAsync<string>(Command(LockCommentSql, key, tx, ct));
-        if (commentStatus is null) return false;
+        var comment = await connection.QuerySingleOrDefaultAsync<LockedCommentRow>(Command(LockCommentSql, key, tx, ct));
+        if (comment is null) return false;
         var queue = await connection.QuerySingleOrDefaultAsync<LockedQueueRow>(Command(LockQueueSql, key, tx, ct));
 
-        var outcome = ModerationDecisionPolicy.Evaluate(queue?.Status ?? commentStatus, queue?.Note, status, note);
+        var outcome = ModerationDecisionPolicy.Evaluate(queue?.Status ?? comment.Status, queue?.Note ?? comment.Note, status, note);
         // Also repair drift between the two tables (e.g. a queue row created after an earlier comment-level decision).
-        if (outcome.IsNoOp && commentStatus == status) return true;
+        if (outcome.IsNoOp && comment.Status == status) return true;
 
-        await connection.ExecuteAsync(Command(UpdateCommentSql, new { CommentId = commentId, CreatorId = creatorId, Status = status }, tx, ct));
+        await connection.ExecuteAsync(Command(UpdateCommentSql,
+            new { CommentId = commentId, CreatorId = creatorId, outcome.Status, outcome.Note }, tx, ct));
         if (queue is not null)
         {
             await connection.ExecuteAsync(Command(UpdateQueueSql,
@@ -146,6 +147,12 @@ public sealed class ModerationRepository(NpgsqlDataSource dataSource) : IModerat
 
     private static CommandDefinition Command(string sql, object parameters, NpgsqlTransaction? tx, CancellationToken ct) =>
         new(sql, parameters, tx, commandTimeout: SqlDefaults.CommandTimeoutSeconds, cancellationToken: ct);
+
+    private sealed class LockedCommentRow
+    {
+        public string Status { get; set; } = string.Empty;
+        public string? Note { get; set; }
+    }
 
     private sealed class LockedQueueRow
     {

@@ -48,6 +48,8 @@ public sealed class CommentDetailRow : CommentRow
 {
     public string[] TriggeredSignals { get; set; } = [];
 
+    public string? ModerationNote { get; set; }
+
     /// <summary>jsonb rendered as text by the query.</summary>
     public string SignalScores { get; set; } = "{}";
 
@@ -73,6 +75,7 @@ public sealed class CommentDetailRow : CommentRow
             SignalScores = JsonSerializer.Deserialize<Dictionary<string, double>>(SignalScores) ?? [],
             TriggeredSignals = TriggeredSignals,
             DegradedServices = DegradedServices,
+            ModerationNote = ModerationNote,
         };
     }
 }

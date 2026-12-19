@@ -27,6 +27,9 @@ public sealed record CommentDetailDto : CommentDto
     public required IReadOnlyDictionary<string, double> SignalScores { get; init; }
     public required IReadOnlyList<string> TriggeredSignals { get; init; }
     public required IReadOnlyList<string> DegradedServices { get; init; }
+
+    /// <summary>The reviewer's note of the last decision, if any.</summary>
+    public string? ModerationNote { get; init; }
 }
 
 /// <summary>A moderation queue entry with enough comment context to decide on it.</summary>
