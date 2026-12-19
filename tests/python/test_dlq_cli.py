@@ -107,6 +107,17 @@ def test_limit_leaves_later_messages_unread(kafka, capsys):
     assert (len(kafka.produced), len(kafka.messages)) == (1, 1)
 
 
+def test_stage_filter_keeps_its_own_progress(kafka, capsys):
+    """Skipped records are committed past, so sharing one group would hide them from a later run for their stage."""
+    groups = []
+    for args in ([], ["--stage", "validate"], ["--stage", "parse"], ["--stage", "validate", "--stage", "parse"]):
+        kafka.messages = [FakeMessage(dlq(stage="parse"))]
+        _, summary, _ = run(capsys, *args)
+        assert summary["group_id"] == kafka.config["group.id"]
+        groups.append(summary["group_id"])
+    assert groups == ["dlq-replay", "dlq-replay.validate", "dlq-replay.parse", "dlq-replay.parse.validate"]
+
+
 def test_empty_topic_commits_nothing(kafka, capsys):
     assert run(capsys)[0] == 0
     assert kafka.commits == 0

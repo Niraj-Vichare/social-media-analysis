@@ -2,7 +2,8 @@
 
 Reads ``comments.dlq`` with its own consumer group (offsets committed only after every replayed message
 was acknowledged by Kafka; never in dry-run), stops when no message arrives for ``--idle-timeout``
-seconds or the limit is reached. Exit codes: 0 ok, 2 delivery failures (offsets not committed).
+seconds or the limit is reached. ``--stage`` keeps its own progress (group ``<group-id>.<stages>``), so records
+it skips stay available to a run for another stage. Exit codes: 0 ok, 2 delivery failures (offsets not committed).
 Producer uses ``enable.idempotence=true``/``acks=all``. Prints counters only, never payloads.
 """
 from __future__ import annotations
@@ -32,14 +33,20 @@ def _parse_args(argv: Optional[list[str]]) -> argparse.Namespace:
     return args
 
 
+def effective_group(group_id: str, stages: Optional[list[str]]) -> str:
+    """Consumer group of a run. Offsets are committed past skipped records, so each stage filter needs its own group."""
+    return ".".join([group_id, *sorted(set(stages or []))])
+
+
 def main(argv: Optional[list[str]] = None) -> int:
     """Run a replay session against Kafka; returns the process exit code."""
     args = _parse_args(argv)
     from confluent_kafka import Consumer, KafkaException, Producer  # imported here so core stays dependency-free
 
+    group_id = effective_group(args.group_id, args.stage)
     consumer = Consumer({
         "bootstrap.servers": args.bootstrap_servers,
-        "group.id": args.group_id,
+        "group.id": group_id,
         "enable.auto.commit": False,
         "auto.offset.reset": "earliest" if args.from_beginning else "latest",
     })
@@ -77,7 +84,7 @@ def main(argv: Optional[list[str]] = None) -> int:
             committed = True
     finally:
         consumer.close()
-    print(json.dumps({**vars(stats), "dry_run": args.dry_run, "delivery_failures": len(failures), "offsets_committed": committed}))
+    print(json.dumps({**vars(stats), "group_id": group_id, "dry_run": args.dry_run, "delivery_failures": len(failures), "offsets_committed": committed}))
     return 2 if failures else 0
 
 
