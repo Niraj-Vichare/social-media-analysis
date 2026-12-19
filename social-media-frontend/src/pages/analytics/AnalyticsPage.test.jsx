@@ -51,6 +51,16 @@ describe("AnalyticsPage", () => {
     expect(screen.getByRole("button", { name: "7d" })).toHaveAttribute("aria-pressed", "true");
   });
 
+  it("asks for days in the browser's time zone, matching the dates the user picks", async () => {
+    let timeZone;
+    server.use(http.get("*/api/analytics/timeseries", ({ request }) => {
+      timeZone = new URL(request.url).searchParams.get("timeZone");
+      return ok(series);
+    }));
+    renderApp("/analytics");
+    await waitFor(() => expect(timeZone).toBe(Intl.DateTimeFormat().resolvedOptions().timeZone));
+  });
+
   it("explains an invalid range, keeps the last result and sends no request", async () => {
     const windows = trackWindows();
     renderApp("/analytics");

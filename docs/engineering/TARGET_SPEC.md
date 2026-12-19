@@ -82,7 +82,7 @@ gRPC `creator.validation.v1.CreatorService` (internal, port 8081) keeps its prot
 | PATCH `/api/comments/{commentId}/moderation` | `{decision: "approve"\|"reject", note?}` | decides any of the creator's comments, including spam-feed items (D5: a moderator can reverse an automatic spam flag). Updates `enriched_comments.moderation_status` and, if a queue row exists, that row too, in one transaction. Idempotent. |
 | GET `/api/spam/feed` | `page, pageSize` | paged spam comments (served from Postgres; comment-service has no Redis) |
 | GET `/api/analytics/overview` | `from, to` (default last 30 days) | `{totalComments, spamComments, spamRate, pendingModeration, approved, rejected, languages:[{code,count}], labels:[{label,count}], degradedCount}` |
-| GET `/api/analytics/timeseries` | `from, to, interval=day` | `[{bucket, total, spam}]` |
+| GET `/api/analytics/timeseries` | `from, to, interval=day, timeZone` (IANA name, default `UTC`) | `[{bucket, total, spam}]`; `bucket` is the start of that day in `timeZone`. 400 for an unknown zone. |
 | GET `/health/live`, `/health/ready` | — | — |
 
 `CommentDto`: `{commentId, postId, username, text, createdAt, isSpam, spamScore, language, languageConfidence, contentLabel, contentConfidence, contentTier, moderationStatus, degraded}`.

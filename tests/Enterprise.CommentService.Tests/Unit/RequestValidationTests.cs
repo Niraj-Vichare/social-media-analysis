@@ -159,4 +159,13 @@ public sealed class RequestValidationTests
         Assert.Equal(newStatus, outcome.Status);
         Assert.Equal(resultingNote, outcome.Note);
     }
+
+    [Fact]
+    public void Time_zone_defaults_to_utc_and_is_shape_checked()
+    {
+        Assert.Equal("UTC", RequestValidation.ValidateTimeZone(null));
+        Assert.Equal("America/Argentina/Buenos_Aires", RequestValidation.ValidateTimeZone("America/Argentina/Buenos_Aires"));
+        foreach (var bad in new[] { "", "+05:30", "Asia/Kolkata'; --", new string('A', 65) })
+            Assert.Throws<RequestValidationException>(() => RequestValidation.ValidateTimeZone(bad));
+    }
 }

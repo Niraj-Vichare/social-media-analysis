@@ -22,8 +22,11 @@ public interface ICommentReadRepository
 
     Task<AnalyticsOverviewDto> GetOverviewAsync(int creatorId, TimeWindow window, CancellationToken ct);
 
-    /// <summary>Daily UTC buckets covering the window, including empty days.</summary>
-    Task<IReadOnlyList<TimeseriesPointDto>> GetTimeseriesAsync(int creatorId, TimeWindow window, CancellationToken ct);
+    /// <summary>
+    /// Daily buckets covering the window, including empty days. A day starts at midnight in <paramref name="timeZone"/>
+    /// (IANA name). Throws <see cref="RequestValidationException"/> when PostgreSQL does not know the zone.
+    /// </summary>
+    Task<IReadOnlyList<TimeseriesPointDto>> GetTimeseriesAsync(int creatorId, TimeWindow window, string timeZone, CancellationToken ct);
 }
 
 /// <summary>Dapper implementation of <see cref="ICommentReadRepository"/>. All SQL is parameterised; ORDER BY comes from an allow-list.</summary>
@@ -161,23 +164,23 @@ public sealed class CommentReadRepository(NpgsqlDataSource dataSource) : ICommen
         };
     }
 
-    public async Task<IReadOnlyList<TimeseriesPointDto>> GetTimeseriesAsync(int creatorId, TimeWindow window, CancellationToken ct)
+    public async Task<IReadOnlyList<TimeseriesPointDto>> GetTimeseriesAsync(int creatorId, TimeWindow window, string timeZone, CancellationToken ct)
     {
-        // Buckets are UTC days from day(from) to day(to - 1µs) inclusive; empty days are returned with zeros.
+        // Buckets are days in @TimeZone from day(from) to day(to - 1µs) inclusive; empty days are returned with zeros.
         const string sql = """
             WITH buckets AS (
                 SELECT generate_series(
-                    date_trunc('day', @From AT TIME ZONE 'UTC'),
-                    date_trunc('day', (@To - interval '1 microsecond') AT TIME ZONE 'UTC'),
+                    date_trunc('day', @From AT TIME ZONE @TimeZone),
+                    date_trunc('day', (@To - interval '1 microsecond') AT TIME ZONE @TimeZone),
                     interval '1 day') AS day
             ),
             hits AS (
-                SELECT date_trunc('day', r.created_at AT TIME ZONE 'UTC') AS day, e.is_spam
+                SELECT date_trunc('day', r.created_at AT TIME ZONE @TimeZone) AS day, e.is_spam
                 FROM comments.raw_comments r
                 JOIN comments.enriched_comments e ON e.comment_id = r.comment_id AND e.creator_id = r.creator_id
                 WHERE r.creator_id = @CreatorId AND r.created_at >= @From AND r.created_at < @To
             )
-            SELECT (b.day AT TIME ZONE 'UTC') AS Bucket,
+            SELECT (b.day AT TIME ZONE @TimeZone) AS Bucket,
                    COUNT(h.day) AS Total,
                    COUNT(h.day) FILTER (WHERE h.is_spam) AS Spam
             FROM buckets b
@@ -186,8 +189,17 @@ public sealed class CommentReadRepository(NpgsqlDataSource dataSource) : ICommen
             ORDER BY b.day;
             """;
         await using var connection = await dataSource.OpenConnectionAsync(ct);
-        var rows = await connection.QueryAsync<TimeseriesRow>(
-            Command(sql, new { CreatorId = creatorId, From = window.FromUtc, To = window.ToUtc }, ct));
+        IEnumerable<TimeseriesRow> rows;
+        try
+        {
+            rows = await connection.QueryAsync<TimeseriesRow>(
+                Command(sql, new { CreatorId = creatorId, From = window.FromUtc, To = window.ToUtc, TimeZone = timeZone }, ct));
+        }
+        catch (PostgresException ex) when (ex.SqlState == PostgresErrorCodes.InvalidParameterValue)
+        {
+            // PostgreSQL's own zone list decides; a second list in .NET could disagree (e.g. old names such as Asia/Calcutta).
+            throw new RequestValidationException("timeZone", "timeZone must be a known IANA time zone name");
+        }
         return rows.Select(r => new TimeseriesPointDto(RowTime.ToUtc(r.Bucket), r.Total, r.Spam)).ToList();
     }
 

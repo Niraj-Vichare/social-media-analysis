@@ -27,11 +27,13 @@ public sealed class AnalyticsController(ICommentReadRepository comments, ICurren
 
     [HttpGet("timeseries")]
     public async Task<ActionResult<ApiResponse<IReadOnlyList<TimeseriesPointDto>>>> Timeseries(
-        [FromQuery] DateTimeOffset? from, [FromQuery] DateTimeOffset? to, [FromQuery] string? interval, CancellationToken ct)
+        [FromQuery] DateTimeOffset? from, [FromQuery] DateTimeOffset? to, [FromQuery] string? interval,
+        [FromQuery] string? timeZone, CancellationToken ct)
     {
         RequestValidation.ValidateInterval(interval);
+        var zone = RequestValidation.ValidateTimeZone(timeZone);
         var window = RequestValidation.ValidateWindow(from, to, clock.GetUtcNow());
-        var points = await comments.GetTimeseriesAsync(creator.CreatorId, window, ct);
+        var points = await comments.GetTimeseriesAsync(creator.CreatorId, window, zone, ct);
         return Ok(ApiResponse<IReadOnlyList<TimeseriesPointDto>>.Ok(points, traceId: HttpContext.TraceIdentifier));
     }
 }

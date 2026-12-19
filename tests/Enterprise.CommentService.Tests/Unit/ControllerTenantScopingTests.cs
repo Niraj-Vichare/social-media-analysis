@@ -55,16 +55,16 @@ public sealed class ControllerTenantScopingTests
     {
         _comments.GetSpamFeedAsync(default, default, default).ReturnsForAnyArgs(new PagedResult<CommentDto>());
         _comments.GetOverviewAsync(default, default, default).ReturnsForAnyArgs(new AnalyticsOverviewDto { Languages = [], Labels = [] });
-        _comments.GetTimeseriesAsync(default, default, default).ReturnsForAnyArgs(Array.Empty<TimeseriesPointDto>());
+        _comments.GetTimeseriesAsync(default, default, default!, default).ReturnsForAnyArgs(Array.Empty<TimeseriesPointDto>());
 
         await WithContext(new SpamController(_comments, _creator)).Feed(null, null, CancellationToken.None);
         var analytics = WithContext(new AnalyticsController(_comments, _creator, TimeProvider.System));
         await analytics.Overview(null, null, CancellationToken.None);
-        await analytics.Timeseries(null, null, null, CancellationToken.None);
+        await analytics.Timeseries(null, null, null, null, CancellationToken.None);
 
         await _comments.Received(1).GetSpamFeedAsync(Tenant, new Paging(1, 20), Arg.Any<CancellationToken>());
         await _comments.Received(1).GetOverviewAsync(Tenant, Arg.Any<TimeWindow>(), Arg.Any<CancellationToken>());
-        await _comments.Received(1).GetTimeseriesAsync(Tenant, Arg.Any<TimeWindow>(), Arg.Any<CancellationToken>());
+        await _comments.Received(1).GetTimeseriesAsync(Tenant, Arg.Any<TimeWindow>(), Arg.Any<string>(), Arg.Any<CancellationToken>());
     }
 
     [Fact]

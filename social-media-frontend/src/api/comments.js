@@ -58,7 +58,10 @@ export async function getAnalyticsOverview(params, { signal } = {}) {
   return unwrap(await api.get("/analytics/overview", { params: compact(params), signal }));
 }
 
-/** GET /analytics/timeseries `{ from, to, interval=day }` → `[{ bucket, total, spam }]`. */
+/**
+ * GET /analytics/timeseries `{ from, to, interval=day, timeZone }` → `[{ bucket, total, spam }]`.
+ * Days are counted in the browser's time zone, so they match the dates the user picks and the chart labels.
+ */
 export async function getAnalyticsTimeseries(params, { signal } = {}) {
-  return unwrap(await api.get("/analytics/timeseries", { params: compact({ interval: "day", ...params }), signal })) ?? [];
+  return unwrap(await api.get("/analytics/timeseries", { params: compact({ interval: "day", timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone, ...params }), signal })) ?? [];
 }

@@ -24,6 +24,9 @@ public static partial class RequestValidation
     [GeneratedRegex("^[A-Za-z0-9_-]{1,64}$")]
     private static partial Regex LabelPattern();
 
+    [GeneratedRegex("^[A-Za-z][A-Za-z0-9_+/-]{0,63}$")]
+    private static partial Regex TimeZonePattern();
+
     /// <summary>Validates the GET <c>/api/comments</c> query.</summary>
     public static CommentFilter ValidateCommentList(CommentListQuery q)
     {
@@ -133,6 +136,15 @@ public static partial class RequestValidation
     {
         var effective = interval ?? DayInterval;
         if (effective != DayInterval) throw new RequestValidationException("interval", "interval must be day");
+        return effective;
+    }
+
+    /// <summary>Validates the shape of an IANA time zone name (default <c>UTC</c>); PostgreSQL decides whether it exists.</summary>
+    public static string ValidateTimeZone(string? timeZone)
+    {
+        var effective = timeZone ?? "UTC";
+        if (!TimeZonePattern().IsMatch(effective))
+            throw new RequestValidationException("timeZone", "timeZone must be a known IANA time zone name");
         return effective;
     }
 

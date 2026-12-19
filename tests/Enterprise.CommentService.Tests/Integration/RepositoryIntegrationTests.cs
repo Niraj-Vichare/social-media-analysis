@@ -176,7 +176,7 @@ public sealed class RepositoryIntegrationTests(PostgresFixture db)
         var window = new TimeWindow(new DateTime(2026, 11, 1, 0, 0, 0, DateTimeKind.Utc), new DateTime(2026, 11, 4, 0, 0, 0, DateTimeKind.Utc));
 
         var overview = await Reads.GetOverviewAsync(_creator, window, CancellationToken.None);
-        var series = await Reads.GetTimeseriesAsync(_creator, window, CancellationToken.None);
+        var series = await Reads.GetTimeseriesAsync(_creator, window, "UTC", CancellationToken.None);
 
         Assert.Equal(3L, overview.TotalComments);
         Assert.Equal(1L, overview.SpamComments);
@@ -188,6 +188,40 @@ public sealed class RepositoryIntegrationTests(PostgresFixture db)
         Assert.Equal(new TimeseriesPointDto(new DateTimeOffset(2026, 11, 1, 0, 0, 0, TimeSpan.Zero), 2, 1), series[0]);
         Assert.Equal(0L, series[1].Total);
         Assert.Equal(1L, series[2].Total);
+    }
+
+    /// <summary>1-7 December chosen in India: seven days, none of them 30 November, and a 01:00 comment counts on its own day.</summary>
+    [Theory]
+    [InlineData("Asia/Kolkata")]
+    [InlineData("Asia/Calcutta")] // the name Chrome reports in India
+    public async Task Timeseries_days_follow_the_requested_time_zone(string timeZone)
+    {
+        var india = TimeSpan.FromHours(5.5);
+        var first = new DateTimeOffset(2026, 12, 1, 0, 0, 0, india);
+        await Writer.PersistAsync(Batch(TestMessages.For(_creator, Id("tz1"), createdAt: first.AddHours(1))), CancellationToken.None);
+        await Writer.PersistAsync(Batch(TestMessages.For(_creator, Id("tz7"), createdAt: first.AddDays(7).AddMinutes(-1))), CancellationToken.None);
+
+        var series = await Reads.GetTimeseriesAsync(_creator, new TimeWindow(first.UtcDateTime, first.AddDays(7).UtcDateTime), timeZone, CancellationToken.None);
+
+        Assert.Equal(Enumerable.Range(0, 7).Select(d => first.AddDays(d)), series.Select(p => p.Bucket));
+        Assert.Equal([1L, 0, 0, 0, 0, 0, 1], series.Select(p => p.Total));
+    }
+
+    /// <summary>The clocks change on 8 March 2026 in New York: a 23-hour day is still exactly one bucket.</summary>
+    [Fact]
+    public async Task Timeseries_handles_daylight_saving_changes()
+    {
+        var window = new TimeWindow(new DateTime(2026, 3, 7, 5, 0, 0, DateTimeKind.Utc), new DateTime(2026, 3, 10, 4, 0, 0, DateTimeKind.Utc));
+        var series = await Reads.GetTimeseriesAsync(_creator, window, "America/New_York", CancellationToken.None);
+        Assert.Equal([5, 5, 4], series.Select(p => p.Bucket.Hour));
+    }
+
+    [Fact]
+    public async Task Unknown_time_zone_is_a_validation_error()
+    {
+        var window = new TimeWindow(new DateTime(2026, 11, 1, 0, 0, 0, DateTimeKind.Utc), new DateTime(2026, 11, 2, 0, 0, 0, DateTimeKind.Utc));
+        var ex = await Assert.ThrowsAsync<RequestValidationException>(() => Reads.GetTimeseriesAsync(_creator, window, "Mars/Olympus", CancellationToken.None));
+        Assert.Contains("timeZone", ex.Errors.Keys);
     }
 
     [Fact]

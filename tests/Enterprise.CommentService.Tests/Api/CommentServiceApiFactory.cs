@@ -130,7 +130,7 @@ public sealed class FakeCommentReadRepository : ICommentReadRepository
             Languages = [], Labels = [],
         });
 
-    public Task<IReadOnlyList<TimeseriesPointDto>> GetTimeseriesAsync(int creatorId, TimeWindow window, CancellationToken ct) =>
+    public Task<IReadOnlyList<TimeseriesPointDto>> GetTimeseriesAsync(int creatorId, TimeWindow window, string timeZone, CancellationToken ct) =>
         Task.FromResult<IReadOnlyList<TimeseriesPointDto>>([new TimeseriesPointDto(new DateTimeOffset(window.FromUtc.Date, TimeSpan.Zero), 0, 0)]);
 
     private static PagedResult<CommentDto> Page(IEnumerable<CommentDto> source, Paging paging)

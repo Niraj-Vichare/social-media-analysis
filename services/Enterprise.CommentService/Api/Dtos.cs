@@ -79,5 +79,5 @@ public sealed record LanguageCountDto(string Code, long Count);
 
 public sealed record LabelCountDto(string Label, long Count);
 
-/// <summary>One UTC day bucket of GET <c>/api/analytics/timeseries</c>.</summary>
+/// <summary>One day of GET <c>/api/analytics/timeseries</c>; <c>Bucket</c> is the instant that day starts in the requested time zone.</summary>
 public sealed record TimeseriesPointDto(DateTimeOffset Bucket, long Total, long Spam);
