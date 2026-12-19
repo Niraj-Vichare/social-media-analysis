@@ -97,7 +97,7 @@ jobs:
         run: |
           set -euo pipefail
           if [ ! -d tests/python ]; then echo "::notice::tests/python does not exist yet"; exit 0; fi
-          if [ -f tests/python/requirements.txt ]; then pip install -r tests/python/requirements.txt; else pip install pytest; fi
+          pip install -r tests/python/requirements-test.txt
           python -m pytest tests/python -q
 
   frontend:
