@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
 using Microsoft.IdentityModel.Tokens;
 
 namespace Enterprise.Shared.Web.Auth;
@@ -61,11 +62,22 @@ public static class SmaAuthExtensions
         return services;
     }
 
-    /// <summary>Exception handler + ProblemDetails off; consistent ApiResponse errors.</summary>
+    /// <summary>
+    /// Category of the framework middleware that, on .NET 8, logs every exception at Error ("An unhandled exception has
+    /// occurred") before any <see cref="IExceptionHandler"/> runs, including expected 4xx validation failures.
+    /// </summary>
+    public const string FrameworkExceptionHandlerLogCategory = "Microsoft.AspNetCore.Diagnostics.ExceptionHandlerMiddleware";
+
+    /// <summary>
+    /// Exception handler + ProblemDetails off; consistent ApiResponse errors. <see cref="ApiExceptionHandler"/> is the single
+    /// place request exceptions are logged (5xx at Error with the exception, 4xx at Information without a stack trace), so the
+    /// framework's duplicate Error entry is filtered out; otherwise every rejected request would page as an error.
+    /// </summary>
     public static IServiceCollection AddSmaApiErrors(this IServiceCollection services)
     {
         services.AddExceptionHandler<ApiExceptionHandler>();
         services.AddProblemDetails();
+        services.AddLogging(logging => logging.AddFilter(FrameworkExceptionHandlerLogCategory, LogLevel.None));
         return services;
     }
 
