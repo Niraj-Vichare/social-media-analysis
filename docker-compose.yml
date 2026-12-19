@@ -86,6 +86,11 @@ x-flink-properties: &flink-properties
     jobmanager.rpc.address: flink-jobmanager
     rest.address: 0.0.0.0
     taskmanager.numberOfTaskSlots: 2
+    # PyFlink's Java<->Python (Beam gRPC/Netty) channel allocates direct buffers from task off-heap memory, which
+    # Flink defaults to 0: the first bundle then fails with "OutOfMemoryError: Direct buffer memory" and the job
+    # restart-loops without processing a record. 2560m process size stays inside the 3g container limit.
+    taskmanager.memory.process.size: 2560m
+    taskmanager.memory.task.off-heap.size: 384m
     state.checkpoints.dir: file:///flink-checkpoints
     state.savepoints.dir: file:///flink-checkpoints/savepoints
 
