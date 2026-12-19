@@ -1,4 +1,5 @@
 # Fully pinned lock generated from requirements.in (see header there). Do not edit by hand.
+--extra-index-url https://download.pytorch.org/whl/cpu
 annotated-doc==0.0.7
     # via typer
 annotated-types==0.8.0

@@ -10,7 +10,10 @@ RUN apt-get update \
  && apt-get install -y --no-install-recommends python3 python3-venv python3-dev build-essential \
  && rm -rf /var/lib/apt/lists/*
 RUN python3 -m venv /opt/venv
-ENV PATH=/opt/venv/bin:$PATH
+# apache-flink-libraries is a single ~231 MB sdist: tolerate slow links (hash pinning still rejects corrupt downloads).
+ENV PATH=/opt/venv/bin:$PATH \
+    PIP_DEFAULT_TIMEOUT=120 \
+    PIP_RETRIES=10
 COPY flink-job/requirements.txt /tmp/requirements.txt
 RUN pip install --no-cache-dir --upgrade pip==24.3.1 \
  && pip install --no-cache-dir -r /tmp/requirements.txt \
