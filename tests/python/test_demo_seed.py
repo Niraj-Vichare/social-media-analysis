@@ -88,6 +88,11 @@ def test_rate_limit_is_waited_out_once_then_reported(http_stub, monkeypatch):
         demo_seed.request(http_stub.url, "GET", "/y")
 
 
+@pytest.mark.parametrize("header, seconds", [("7", 7), ("600", 65), (None, 65), ("Fri, 19 Dec 2026 10:00:00 GMT", 65), ("-5", 65)])
+def test_retry_after_is_never_a_crash(header, seconds):
+    assert demo_seed._retry_after_s(header) == seconds
+
+
 def test_corrupt_credentials_file_is_an_explained_error(store):
     store.path.write_text("{oops", encoding="utf-8")
     with pytest.raises(demo_seed.SeedError, match="unreadable"):

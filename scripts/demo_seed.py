@@ -82,12 +82,17 @@ def request(base_url: str, method: str, path: str, payload: dict[str, Any] | Non
                 return ApiResult(resp.status, _decode(resp.read()))
         except urllib.error.HTTPError as err:
             if err.code == 429:
-                wait = min(int(err.headers.get("Retry-After") or MAX_RATE_LIMIT_WAIT_S), MAX_RATE_LIMIT_WAIT_S)
+                wait = _retry_after_s(err.headers.get("Retry-After"))
                 print(f"  rate limited on {path}; waiting {wait}s")
                 time.sleep(wait)
                 continue
             return ApiResult(err.code, _decode(err.read()))
     raise SeedError(f"{method} {path} is still rate limited after waiting")
+
+
+def _retry_after_s(header: str | None) -> int:
+    """Seconds to wait after a 429, capped. Anything but a whole number (the header may be a date) means the cap."""
+    return min(int(header), MAX_RATE_LIMIT_WAIT_S) if header and header.isascii() and header.isdigit() else MAX_RATE_LIMIT_WAIT_S
 
 
 def _decode(raw: bytes) -> dict[str, Any] | None:
