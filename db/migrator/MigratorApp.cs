@@ -33,6 +33,13 @@ public static class MigratorApp
             return ExitCodes.ConfigurationError;
         }
 
+        if (!IsValidConnectionString(connectionString))
+        {
+            // The parser's message can quote parts of the value (including the password), so it is not printed.
+            Console.Error.WriteLine($"[migrator] {ConnectionStringVariable} is not a valid PostgreSQL connection string.");
+            return ExitCodes.ConfigurationError;
+        }
+
         var scriptsPath = ResolveScriptsPath(args);
         IReadOnlyList<SqlScript> scripts;
         try
@@ -82,6 +89,19 @@ public static class MigratorApp
 
         Console.WriteLine($"[migrator] Applied {result.Scripts.Count()} script(s) successfully.");
         return ExitCodes.Success;
+    }
+
+    private static bool IsValidConnectionString(string value)
+    {
+        try
+        {
+            _ = new NpgsqlConnectionStringBuilder(value);
+            return true;
+        }
+        catch (ArgumentException)
+        {
+            return false;
+        }
     }
 
     private static string ResolveScriptsPath(string[] args)
@@ -152,7 +172,7 @@ public static class ExitCodes
     /// <summary>A script failed; its transaction was rolled back.</summary>
     public const int MigrationFailed = 1;
 
-    /// <summary>Missing connection string or invalid migration files.</summary>
+    /// <summary>Missing or malformed connection string, or invalid migration files.</summary>
     public const int ConfigurationError = 2;
 
     /// <summary>The database could not be reached within the retry budget.</summary>
