@@ -57,7 +57,7 @@ public sealed class CreatorGrpcService(
             var email = InputRules.Email(request.Email, errors);
             if (email is null)
                 throw new RpcException(new Status(StatusCode.InvalidArgument, "A valid email is required."));
-            if (request.TokenExpiresAt <= 0)
+            if (request.TokenExpiresAt <= 0 || request.TokenExpiresAt > DateTimeOffset.MaxValue.ToUnixTimeSeconds())
                 throw new RpcException(new Status(StatusCode.InvalidArgument, "token_expires_at must be a unix timestamp in seconds."));
 
             var account = await accounts.GetByEmailAsync(email, context.CancellationToken)
