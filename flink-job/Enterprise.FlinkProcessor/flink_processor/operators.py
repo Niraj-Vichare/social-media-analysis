@@ -26,7 +26,7 @@ class EnrichmentProcessFunction(ProcessFunction):
 
     def open(self, runtime_context) -> None:
         """Build the enricher on the task manager (channels are never created per record)."""
-        configure_logging()
+        configure_logging(worker=True)
         self._enricher = Enricher.from_settings(self._settings)
         self._enricher.open()
 
