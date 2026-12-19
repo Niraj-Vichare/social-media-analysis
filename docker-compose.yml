@@ -518,3 +518,6 @@ networks:
     ipam:
       config:
         - subnet: 172.28.0.0/16   # fixed so the gateway can have a static, trusted address
+          # Dynamic addresses come only from 172.28.1.0/24, so 172.28.0.x stays free for static ones: without this,
+          # whichever container starts first can take the gateway's 172.28.0.10 ("Address already in use").
+          ip_range: 172.28.1.0/24
