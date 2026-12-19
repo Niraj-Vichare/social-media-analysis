@@ -1,35 +1,42 @@
-import React from 'react'
-import { SidebarGroup, SidebarGroupContent, SidebarMenu, SidebarMenuButton, SidebarMenuItem } from '../ui/sidebar'
-import { Link, useLocation } from 'react-router-dom'
+import { Link, useLocation } from "react-router";
+import {
+  SidebarGroup,
+  SidebarGroupContent,
+  SidebarMenu,
+  SidebarMenuButton,
+  SidebarMenuItem,
+  useSidebar,
+} from "../ui/sidebar";
 
+/** Sidebar navigation links; closes the mobile sheet after navigating. */
 function NavMain({ items }) {
-  const location = useLocation()
+  const { pathname } = useLocation();
+  const { isMobile, setOpenMobile } = useSidebar();
 
   return (
     <SidebarGroup>
-      <SidebarGroupContent className="flex flex-col gap-1">
+      <SidebarGroupContent>
         <SidebarMenu>
-          {items.map((item) => {
-            const Icon = item.icon
-            const isActive = location.pathname === item.url
-
+          {items.map(({ title, url, icon: Icon }) => {
+            const isActive = url === "/" ? pathname === "/" : pathname.startsWith(url);
             return (
-              <SidebarMenuItem key={item.title}>
+              <SidebarMenuItem key={url}>
                 <SidebarMenuButton
-                  tooltip={item.title}
+                  tooltip={title}
                   isActive={isActive}
-                  render={<Link to={item.url} />}
+                  aria-current={isActive ? "page" : undefined}
+                  render={<Link to={url} onClick={() => isMobile && setOpenMobile(false)} />}
                 >
-                  {Icon && <Icon size={18} />}
-                  <span>{item.title}</span>
+                  <Icon aria-hidden="true" />
+                  <span>{title}</span>
                 </SidebarMenuButton>
               </SidebarMenuItem>
-            )
+            );
           })}
         </SidebarMenu>
       </SidebarGroupContent>
     </SidebarGroup>
-  )
+  );
 }
 
-export default NavMain
+export default NavMain;

@@ -1,63 +1,44 @@
-import "./App.css";
-import { BrowserRouter as Router, Routes, Route, Navigate } from "react-router-dom";
-import { useAuth } from "./context/useAuthContext";
-import { ThemeProvider } from "./context/ThemeContext";
-import { Toaster } from "sonner";
-
-import Login from "./pages/auth/login";
-import PlainLayout from "./components/layout/PlainLayout";
+import { lazy } from "react";
+import { Navigate, Route, Routes } from "react-router";
+import { ProtectedRoute, PublicOnlyRoute } from "./auth/route-guards";
 import SidenavLayout from "./components/layout/SidenavLayout";
-import Dashboard from "./pages/dashboard/dashboard";
-import Comment from "./pages/comments/comment";
-import Spam from "./pages/spam/spam";
-import Moderation from "./pages/moderation/moderation";
-import Analysis from "./pages/analytics/analytics";
+import AuthLayout from "./components/layout/AuthLayout";
 
-function App() {
-  const { isAuthenticated, loading } = useAuth();
+// Route-level code splitting: each page (and recharts) loads on demand.
+const Login = lazy(() => import("./pages/auth/LoginPage"));
+const Register = lazy(() => import("./pages/auth/RegisterPage"));
+const Dashboard = lazy(() => import("./pages/dashboard/DashboardPage"));
+const Comments = lazy(() => import("./pages/comments/CommentsPage"));
+const Moderation = lazy(() => import("./pages/moderation/ModerationPage"));
+const Spam = lazy(() => import("./pages/spam/SpamPage"));
+const Analytics = lazy(() => import("./pages/analytics/AnalyticsPage"));
+const Settings = lazy(() => import("./pages/settings/SettingsPage"));
+const NotFound = lazy(() => import("./pages/NotFoundPage"));
 
-  return (
-    <Router>
-      <ThemeProvider defaultTheme="light" storageKey="vite-ui-theme">
-        <Toaster position="top-center" richColors />
-        <InnerApp isAuthenticated={isAuthenticated} loading={loading} />
-      </ThemeProvider>
-    </Router>
-  );
-}
-
-function InnerApp({ isAuthenticated, loading }) {
-  if (loading) {
-    return (
-      <div className="flex min-h-screen items-center justify-center">
-        <div className="size-6 rounded-full border-2 border-primary border-t-transparent animate-spin" />
-      </div>
-    );
-  }
-
-  if (!isAuthenticated) {
-    return (
-      <Routes>
-        <Route element={<PlainLayout />}>
-          <Route path="/auth/signin" element={<Login />} />
-          <Route path="*" element={<Navigate to="/auth/signin" replace />} />
-        </Route>
-      </Routes>
-    );
-  }
-
+/** Route table: public-only auth pages and the protected app shell. */
+export function AppRoutes() {
   return (
     <Routes>
-      <Route element={<SidenavLayout />}>
-        <Route path="/" element={<Dashboard />} />
-        <Route path="/comments" element={<Comment />} />
-        <Route path="/spam" element={<Spam />} />
-        <Route path="/moderation" element={<Moderation />} />
-        <Route path="/analysis" element={<Analysis />} />
-        <Route path="*" element={<Navigate to="/" replace />} />
+      <Route element={<PublicOnlyRoute />}>
+        <Route element={<AuthLayout />}>
+          <Route path="/login" element={<Login />} />
+          <Route path="/register" element={<Register />} />
+        </Route>
+      </Route>
+      <Route element={<ProtectedRoute />}>
+        <Route element={<SidenavLayout />}>
+          <Route index element={<Dashboard />} />
+          <Route path="/comments" element={<Comments />} />
+          <Route path="/moderation" element={<Moderation />} />
+          <Route path="/spam" element={<Spam />} />
+          <Route path="/analytics" element={<Analytics />} />
+          <Route path="/settings" element={<Settings />} />
+          <Route path="/analysis" element={<Navigate to="/analytics" replace />} />
+          <Route path="*" element={<NotFound />} />
+        </Route>
       </Route>
     </Routes>
   );
 }
 
-export default App;
+export default AppRoutes;

@@ -1,68 +1,47 @@
+import { Link } from "react-router";
+import { MessagesSquare } from "lucide-react";
+import {
+  Sidebar,
+  SidebarContent,
+  SidebarFooter,
+  SidebarHeader,
+  SidebarMenu,
+  SidebarMenuButton,
+  SidebarMenuItem,
+  SidebarRail,
+} from "../ui/sidebar";
+import NavMain from "./nav-main";
+import NavUser from "./nav-user";
+import { NAV_ITEMS } from "./nav-items";
 
-import React, { useEffect, useState } from 'react'
-import { Sidebar, SidebarContent, SidebarFooter, SidebarHeader, SidebarMenu } from '../ui/sidebar'
-import AccountSwitcher from './account-switcher';
-import NavMain from './nav-main';
-import { IconChecks, IconHome, IconMessageCircle, IconReportAnalytics, IconShieldOff } from '@tabler/icons-react';
-import { useAuth } from '@/context/useAuthContext';
-import NavUser from './nav-user';
-
-
-export const MainMenu =
-[
-    {
-        title:"Dashboard",
-        url:"/",
-        icon: IconHome
-    },
-    {
-        title:"Comments",
-        url:"/comments",
-        icon: IconMessageCircle
-    },
-    {
-        title:"Spam",
-        url:"/spam",
-        icon: IconShieldOff
-    },
-    {
-        title:"Moderation",
-        url:"/moderation",
-        icon: IconChecks
-    },
-    {
-        title:"Analysis",
-        url:"/analysis",
-        icon: IconReportAnalytics
-    }
-]
-
+/** Application sidebar: brand, primary navigation, user menu. Renders as a sheet on mobile. */
 function AppSidebar(props) {
-    const {currentUser} = useAuth();
-    
-
-    const [accounts,setAccounts] = useState([]);
-    useEffect(()=>{
-
-
-    },[]);
-
-
-    return (
-        <Sidebar collapsible='icon' {...props}>
-            <SidebarHeader>
-                <SidebarMenu>
-                    <AccountSwitcher accounts={accounts} />
-                </SidebarMenu>
-            </SidebarHeader>
-            <SidebarContent>
-                <NavMain items={MainMenu}/>
-            </SidebarContent>
-            <SidebarFooter>
-                <NavUser user={currentUser}/>
-            </SidebarFooter>
-        </Sidebar>
-    )
+  return (
+    <Sidebar collapsible="icon" {...props}>
+      <SidebarHeader>
+        <SidebarMenu>
+          <SidebarMenuItem>
+            <SidebarMenuButton size="lg" render={<Link to="/" aria-label="Comment Insights home" />}>
+              <div className="flex aspect-square size-8 items-center justify-center rounded-lg bg-sidebar-primary text-sidebar-primary-foreground">
+                <MessagesSquare className="size-4" aria-hidden="true" />
+              </div>
+              <div className="grid flex-1 text-left text-sm leading-tight">
+                <span className="truncate font-semibold">Comment Insights</span>
+                <span className="truncate text-xs text-muted-foreground">Spam & moderation</span>
+              </div>
+            </SidebarMenuButton>
+          </SidebarMenuItem>
+        </SidebarMenu>
+      </SidebarHeader>
+      <SidebarContent>
+        <NavMain items={NAV_ITEMS} />
+      </SidebarContent>
+      <SidebarFooter>
+        <NavUser />
+      </SidebarFooter>
+      <SidebarRail />
+    </Sidebar>
+  );
 }
 
-export default AppSidebar
+export default AppSidebar;
