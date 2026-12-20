@@ -15,9 +15,11 @@ ENV PATH=/opt/venv/bin:$PATH \
     PIP_DEFAULT_TIMEOUT=120 \
     PIP_RETRIES=10
 COPY flink-job/requirements.txt /tmp/requirements.txt
+# --no-deps: the lock is complete and deliberately exceeds caps of apache-beam (see requirements.in). The import
+# check fails the build if a package the Python workers need is missing.
 RUN pip install --no-cache-dir --upgrade pip==24.3.1 \
- && pip install --no-cache-dir -r /tmp/requirements.txt \
- && python -c "import pyflink, grpc, google.protobuf"
+ && pip install --no-cache-dir --no-deps -r /tmp/requirements.txt \
+ && python -c "import grpc, pyflink.datastream, pyflink.fn_execution.beam.beam_sdk_worker_main"
 
 # ── Stage 2: runtime on the official Flink image (Java 11 JRE, jammy).
 FROM flink:1.18.1-java11

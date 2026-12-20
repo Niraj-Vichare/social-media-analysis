@@ -1,6 +1,6 @@
 # Test-only dependencies for tests/python (Python 3.11; also runs on 3.10 for the Flink modules).
 # Runtime pins mirror services/enterprise_language_detection/requirements.txt; the suite also passes with the
-# Flink job's pins (grpcio 1.62.3 / protobuf 4.23.4).
+# Flink job's pins (grpcio 1.62.3 / protobuf 5.29.6).
 -r ../../services/enterprise_language_detection/requirements.txt
 pydantic==2.14.4
 pydantic-settings==2.16.4

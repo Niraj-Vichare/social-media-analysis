@@ -1,0 +1,4 @@
+# Security overrides for the Flink lock (see requirements.in). Each one is above apache-beam 2.48's own cap.
+httplib2==0.32.1    # CVE-2026-59939
+protobuf==5.29.6    # CVE-2025-4565, CVE-2026-0994
+pyarrow==23.0.1     # CVE-2023-47248, CVE-2024-52338, PYSEC-2026-113

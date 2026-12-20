@@ -1,8 +1,10 @@
 # Top-level dependencies of the PyFlink enrichment job (Python 3.10 in the flink:1.18.1-java11 image).
 # Regenerate the lock with:
-#   uv pip compile flink-job/requirements.in -o flink-job/requirements.txt --python-version 3.10 --python-platform x86_64-manylinux_2_28
-# protobuf must stay < 4.24 (apache-beam < 2.49, pulled in by apache-flink 1.18.1);
-# protos/generated is produced by grpcio-tools 1.62.3 for exactly this reason.
+#   uv pip compile flink-job/requirements.in -o flink-job/requirements.txt --override flink-job/overrides.txt --no-emit-package orjson --no-emit-package pymongo --no-emit-package dnspython --python-version 3.10 --python-platform x86_64-manylinux_2_28
+# overrides.txt lifts the version caps of apache-beam 2.48 (pulled in by apache-flink 1.18.1) to patched releases.
+# orjson, pymongo and dnspython are left out: only Beam's BigQuery/MongoDB connectors use them, behind an optional
+# import, and they have no patched release for this Python version. The image therefore installs with --no-deps.
+# protos/generated is produced by grpcio-tools 1.62.3 (protobuf 4.25 code), which protobuf 5 still supports.
 apache-flink==1.18.1
 grpcio==1.62.3
-protobuf==4.23.4
+protobuf==5.29.6

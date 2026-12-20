@@ -2,7 +2,7 @@
 apache-beam==2.48.0
     # via apache-flink
 apache-flink==1.18.1
-    # via -r requirements.in
+    # via -r flink-job/requirements.in
 apache-flink-libraries==1.18.1
     # via apache-flink
 avro-python3==1.10.2
@@ -19,8 +19,6 @@ crcmod==1.7
     # via apache-beam
 dill==0.3.1.1
     # via apache-beam
-dnspython==2.8.0
-    # via pymongo
 docopt==0.6.2
     # via hdfs
 fastavro==1.12.2
@@ -33,12 +31,13 @@ find-libpython==0.5.1
     # via pemja
 grpcio==1.62.3
     # via
-    #   -r requirements.in
+    #   -r flink-job/requirements.in
     #   apache-beam
 hdfs==2.7.3
     # via apache-beam
-httplib2==0.22.0
+httplib2==0.32.1
     # via
+    #   --override flink-job/overrides.txt
     #   apache-beam
     #   apache-flink
 idna==3.22
@@ -48,34 +47,31 @@ numpy==1.24.4
     #   apache-beam
     #   apache-flink
     #   pandas
-    #   pyarrow
 objsize==0.6.1
-    # via apache-beam
-orjson==3.13.0
     # via apache-beam
 pandas==2.3.3
     # via apache-flink
 pemja==0.3.0
     # via apache-flink
-proto-plus==1.27.1
+proto-plus==1.29.0
     # via apache-beam
-protobuf==4.23.4
+protobuf==5.29.6
     # via
-    #   -r requirements.in
+    #   --override flink-job/overrides.txt
+    #   -r flink-job/requirements.in
     #   apache-beam
     #   apache-flink
     #   proto-plus
 py4j==0.10.9.7
     # via apache-flink
-pyarrow==11.0.0
+pyarrow==23.0.1
     # via
+    #   --override flink-job/overrides.txt
     #   apache-beam
     #   apache-flink
 pydot==1.4.2
     # via apache-beam
-pymongo==4.18.3
-    # via apache-beam
-pyparsing==3.3.3
+pyparsing==3.3.4
     # via
     #   httplib2
     #   pydot
@@ -104,7 +100,12 @@ typing-extensions==4.16.0
     # via apache-beam
 tzdata==2026.6
     # via pandas
-urllib3==2.8.0
+urllib3==2.8.1
     # via requests
 zstandard==0.25.0
     # via apache-beam
+
+# The following packages were excluded from the output:
+# orjson
+# pymongo
+# dnspython
