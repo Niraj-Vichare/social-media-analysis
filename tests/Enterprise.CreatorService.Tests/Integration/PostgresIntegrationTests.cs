@@ -12,7 +12,7 @@ namespace Enterprise.CreatorService.Tests.Integration;
 /// <summary>Postgres 16 container with every db/migrations/*.sql applied in lexical order (as DbUp does).</summary>
 public sealed class PostgresFixture : IAsyncLifetime
 {
-    private readonly PostgreSqlContainer _container = new PostgreSqlBuilder().WithImage("postgres:16-alpine").Build();
+    private readonly PostgreSqlContainer _container = new PostgreSqlBuilder("postgres:16-alpine").Build();
     public NpgsqlDataSource DataSource { get; private set; } = null!;
 
     public async Task InitializeAsync()

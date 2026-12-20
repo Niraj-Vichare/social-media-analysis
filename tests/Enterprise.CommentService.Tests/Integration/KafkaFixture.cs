@@ -8,7 +8,7 @@ namespace Enterprise.CommentService.Tests.Integration;
 /// <summary>Starts the broker version used by docker-compose. Requires a running Docker daemon.</summary>
 public sealed class KafkaFixture : IAsyncLifetime
 {
-    private readonly KafkaContainer _container = new KafkaBuilder().WithImage("confluentinc/cp-kafka:7.6.0").Build();
+    private readonly KafkaContainer _container = new KafkaBuilder("confluentinc/cp-kafka:7.6.0").Build();
 
     public string BootstrapServers => _container.GetBootstrapAddress();
 

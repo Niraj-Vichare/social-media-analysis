@@ -146,7 +146,7 @@ public sealed class CalibrationTests
 [Trait("Category", "Integration")]
 public sealed class RedisSignalStoreIntegrationTests : IAsyncLifetime
 {
-    private readonly RedisContainer _redis = new RedisBuilder().WithImage("redis:7-alpine").Build();
+    private readonly RedisContainer _redis = new RedisBuilder("redis:7-alpine").Build();
     private ConnectionMultiplexer _mux = null!;
 
     public async Task InitializeAsync()

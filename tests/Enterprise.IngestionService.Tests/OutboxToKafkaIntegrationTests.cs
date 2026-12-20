@@ -19,7 +19,7 @@ namespace Enterprise.IngestionService.Tests;
 [Trait("Category", "Integration")]
 public sealed class OutboxToKafkaIntegrationTests(PostgresFixture db) : IClassFixture<PostgresFixture>, IAsyncLifetime
 {
-    private readonly KafkaContainer _kafka = new KafkaBuilder().WithImage("confluentinc/cp-kafka:7.6.0").Build();
+    private readonly KafkaContainer _kafka = new KafkaBuilder("confluentinc/cp-kafka:7.6.0").Build();
 
     public Task InitializeAsync() => _kafka.StartAsync();
 

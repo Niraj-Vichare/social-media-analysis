@@ -10,7 +10,7 @@ namespace Enterprise.IngestionService.Tests;
 /// <summary>Postgres 16 with V001 applied (Testcontainers; requires a Docker daemon).</summary>
 public sealed class PostgresFixture : IAsyncLifetime
 {
-    private readonly PostgreSqlContainer _container = new PostgreSqlBuilder().WithImage("postgres:16-alpine").Build();
+    private readonly PostgreSqlContainer _container = new PostgreSqlBuilder("postgres:16-alpine").Build();
     public NpgsqlDataSource DataSource { get; private set; } = null!;
 
     public async Task InitializeAsync()
