@@ -167,6 +167,14 @@ def send_webhook(creator_id: int, comment_id: str, text: str, *extra: str, usern
                           capture_output=True, text=True, env=env, timeout=60)
 
 
+def raw_backlog() -> int:
+    """Messages in comments.raw the Flink job has not finished yet (its committed offsets vs the log end)."""
+    out = compose("exec", "-T", "kafka", "kafka-consumer-groups", "--bootstrap-server", "kafka:29092",
+                  "--describe", "--group", "enterprise-flink-processor")
+    rows = [line.split() for line in out.splitlines()]
+    return sum(int(r[5]) for r in rows if len(r) > 5 and r[1] == "comments.raw" and r[5].isdigit())
+
+
 # ----------------------------------------------------------------------------------------------- flows
 class Flow:
     def __init__(self, name: str):
@@ -187,6 +195,9 @@ def flow_a(f: Flow) -> None:
         expected[cid] = expected.get(cid, 0) + 1
     compose("--profile", "demo", "run", "--rm", "fake-meta-producer", timeout=600)
     f.check("fake-meta-producer replayed the CSV", True, f"{len(rows)} rows")
+    # Earlier runs leave the same comments behind, so counting rows alone could pass before this replay is processed.
+    wait_for("Flink to process the whole replay", lambda: raw_backlog() == 0, timeout=1200, interval=10)
+    f.check("Flink processed every message", True, "backlog 0")
 
     def counts() -> dict[int, int] | None:
         got = {c: http("GET", "/api/comments?pageSize=1", token=token(c)).data["totalCount"] for c in expected}
@@ -200,6 +211,16 @@ def flow_a(f: Flow) -> None:
     f.check("spam detected for creator 1001", ov["spamComments"] > 0, f"{ov['spamComments']}/{ov['totalComments']} spam")
     f.check("languages enriched", len(ov["languages"]) > 0, ", ".join(f"{x['code']}:{x['count']}" for x in ov["languages"][:4]))
     f.check("content labels enriched", len(ov["labels"]) > 0, ", ".join(f"{x['label']}:{x['count']}" for x in ov["labels"][:4]))
+
+    # A label alone proves nothing: "unknown" is what a comment gets when the classifier never answered.
+    csv_ids = {line.split(",")[0].strip('"') for line in rows if ",1001," in line}
+    items, page, pages = [], 1, 1
+    while page <= pages:
+        d = http("GET", f"/api/comments?pageSize=100&page={page}", token=token(1001)).data
+        items, pages, page = items + d["items"], d["totalPages"], page + 1
+    mine = [i for i in items if i["commentId"] in csv_ids]
+    bad = sum(1 for i in mine if i["degraded"])
+    f.check("at most 5% of CSV comments degraded", bad <= 0.05 * len(mine), f"{bad}/{len(mine)} degraded")
 
     # Spam quality vs the CSV's ExpectedLabel (informational precision/recall, plus a floor).
     labels = {line.split(",")[0].strip('"'): line.rsplit(",", 1)[1].strip().strip('"') for line in rows if ",1001," in line}
@@ -231,6 +252,7 @@ def flow_b(f: Flow) -> None:
     d = c.data
     f.check("comment enriched end-to-end", d["language"] is not None and d["spamScore"] is not None,
             f"lang={d['language']} spamScore={d['spamScore']} label={d['contentLabel']} degraded={d['degraded']}")
+    f.check("no enrichment service was skipped", not d["degraded"], f"degradedServices={d['degradedServices']}")
 
     bad = send_webhook(1001, new_id(), "x", "--invalid-signature")
     f.check("invalid signature rejected (401)", bad.returncode == 0, bad.stdout.strip().splitlines()[-1] if bad.stdout.strip() else "")
