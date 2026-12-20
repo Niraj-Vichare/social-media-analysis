@@ -30,4 +30,10 @@ def test_process_element_routes_to_main_output_or_dlq_side_output():
 
 
 def test_job_constants_are_sane():
-    assert job.RESTART_FAILURE_RATE > 0 and job.CHECKPOINT_TIMEOUT_MS > 0
+    assert job.RESTART_FAILURE_RATE > 0
+
+
+def test_checkpoint_outlasts_a_bundle_of_the_slowest_possible_records():
+    """Otherwise no checkpoint completes under backlog and the job re-reads the same records forever."""
+    settings = load_settings({"ENRICHMENT_RECORD_BUDGET_SECONDS": "40"})
+    assert job.checkpoint_timeout_ms(settings) > job.PYTHON_BUNDLE_SIZE * 40 * 1000

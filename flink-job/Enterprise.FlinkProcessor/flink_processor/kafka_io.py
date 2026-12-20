@@ -38,6 +38,9 @@ def add_raw_source(env: StreamExecutionEnvironment, settings: JobSettings) -> Da
         .set_starting_offsets(KafkaOffsetsInitializer.committed_offsets(KafkaOffsetResetStrategy.EARLIEST))
         .set_value_only_deserializer(SimpleStringSchema())
         .set_property("commit.offsets.on.checkpoint", "true")
+        # The reader commits offsets only between fetches. Small fetches keep the committed position close to the
+        # checkpoint during a backlog, so a resubmitted job repeats little work.
+        .set_property("max.poll.records", "20")
         .set_property("partition.discovery.interval.ms", "60000")
         .build()
     )
