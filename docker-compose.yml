@@ -355,6 +355,7 @@ services:
       PYTHONUNBUFFERED: "1"
       PYTHONDONTWRITEBYTECODE: "1"
       LLM_ENABLED: ${LLM_ENABLED:-False}
+      TORCH_NUM_THREADS: "2"   # keep equal to limits.cpus below, otherwise every call exceeds its deadline
       GEMINI_API_KEY: ${GEMINI_API_KEY:-}   # optional; empty disables the LLM tier
     healthcheck:
       test: ["CMD", "python", "/app/healthcheck.py"]

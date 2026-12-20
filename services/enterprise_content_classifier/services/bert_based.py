@@ -47,8 +47,9 @@ class ZeroShotClassifier:
         started = monotonic()
         try:
             with self._gate:
-                raw = self.pipe(comment, candidate_labels=LABELS,
-                                hypothesis_template=HYPOTHESIS_TEMPLATE, multi_label=multi_label)
+                # One forward pass for all labels instead of one per label (about 2x faster on CPU).
+                raw = self.pipe(comment, candidate_labels=LABELS, hypothesis_template=HYPOTHESIS_TEMPLATE,
+                                multi_label=multi_label, batch_size=len(LABELS))
             all_scores = {str(k): float(v) for k, v in zip(raw["labels"], raw["scores"])}
             best_label, best_score = str(raw["labels"][0]), float(raw["scores"][0])
         except Exception as exc:  # defined outcome: failed tier, caller falls back

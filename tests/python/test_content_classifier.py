@@ -5,6 +5,8 @@ The BERT and Gemini tiers are injected fakes: torch/transformers/google-genai ar
 from __future__ import annotations
 
 import json
+import re
+from pathlib import Path
 
 import grpc
 import pytest
@@ -35,7 +37,7 @@ def settings(**kw) -> Settings:
 
 
 def bert(label=QUESTION, score=0.5, fail=False) -> ZeroShotClassifier:
-    def pipe(text, candidate_labels, hypothesis_template, multi_label):
+    def pipe(text, candidate_labels, hypothesis_template, multi_label, batch_size):
         if fail:
             raise RuntimeError("cuda oom")
         others = [l for l in candidate_labels if l != label]
@@ -109,6 +111,26 @@ def test_nothing_matches_gives_unknown_not_empty():
 def test_bert_error_with_no_signal_reports_failed():
     result = tiered(bert=bert(fail=True)).classify(NO_SIGNAL_TEXT)
     assert result.label == "unknown" and result.failed and "bert_failed" in result.reason
+
+
+def test_all_labels_are_scored_in_one_batch():
+    seen = {}
+
+    def pipe(text, candidate_labels, **kwargs):
+        seen.update(kwargs, labels=len(candidate_labels))
+        return {"labels": list(candidate_labels), "scores": [0.5] * len(candidate_labels)}
+
+    ZeroShotClassifier(settings(), pipe=pipe).classify("hello", multi_label=False, confidence_threshold=0.8)
+    assert seen["batch_size"] == seen["labels"] > 1
+
+
+def test_compose_gives_torch_as_many_threads_as_the_container_has_cpus():
+    """More threads than CPUs made every call miss its deadline, so no comment was ever classified."""
+    compose = (Path(__file__).resolve().parents[2] / "docker-compose.yml").read_text(encoding="utf-8")
+    service = re.search(r"^  content-classifier:\n(.*?)(?=^  \S)", compose, re.M | re.S).group(1)
+    threads = re.search(r'TORCH_NUM_THREADS: "(\d+)"', service).group(1)
+    cpus = re.search(r'cpus: "(\d+)"', service).group(1)
+    assert threads == cpus
 
 
 def test_tier2_is_confident_respects_threshold():

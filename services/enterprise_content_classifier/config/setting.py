@@ -64,6 +64,8 @@ class Settings(BaseSettings):
     tier2_enabled: bool = True
     # Max concurrent zero-shot inferences; CPU inference thrashes when many threads share one model (ST-16).
     inference_concurrency: int = Field(default=1, ge=1)
+    # Must match the container's CPU limit: torch sizes its pool from the host's cores, and the extra threads get
+    # throttled (11 s instead of 1.6 s per comment with 10 threads on 2 CPUs), which exceeds the caller's deadline.
     torch_num_threads: Optional[int] = Field(default=None, ge=1)
 
     llm_enabled: bool = False
